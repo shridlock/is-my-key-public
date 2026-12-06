@@ -67,3 +67,4 @@ MIT. No warranty. The page states facts from the public chain. It is not advice.
 
 | Date | Block of the list | Addresses | SHA-256 of `all.bin` | SHA-256 of `index.html` |
 |---|---:|---:|---|---|
+| 2026-12-06 | 978,760 | 9,062,346 | `94407cf1622fbbc76f2bec193358d5330f328f26eae889a1dae65cc88bb4b480` | `8d04ef4250d8a2f6432a8fbe8dcf89f3ef52efe5449456d5ac6f683ea0e89262` |
