@@ -1,0 +1,67 @@
+# Is the key of my Bitcoin address already public?
+
+One page that answers one question about one address. It runs in the browser and asks for an address only. The page is static files on a public host: its author runs no server and sees no logs.
+
+**Never type a seed phrase or a private key into any checker, this one included.**
+
+## Privacy
+
+The address you type never leaves your browser. It is not sent anywhere, not stored, and not put into the address of the page. What goes out is a request for a part of the list.
+
+- **Quick check.** One request for one piece of the list out of 4,096, picked by the first three hex digits of a hash of the address. All pieces have the same size.
+- **Whole list, then offline.** One request for the whole list. After that the page asks the network for nothing.
+
+Who sees what:
+
+- **The author of the page:** nothing. There is no server of mine behind it, no logs, no counters and no cookies.
+- **The host, GitHub Pages:** the IP address, the time and which files were asked for. In a quick check that is the number of the piece. Several addresses of one wallet checked from one place can single the wallet out, so for more than one address use the whole list.
+- **Somebody who watches the network:** that you opened the site and how much data came back. The pieces are all one size, so the size does not tell which piece it was.
+- **Your own browser:** extensions can read any page you open. A private window usually runs without them.
+
+How to see for yourself that your address goes nowhere:
+
+1. Open the page in a private window.
+2. Press "Download the whole list" and wait until it says the list is loaded.
+3. Turn the network off.
+4. Type the address and read the answer.
+5. Close all private windows. Only then turn the network back on.
+
+The page is one file, `index.html`, with one script and no outside code. Its first lines carry a Content-Security-Policy that makes the browser refuse outside code and background requests to other sites. That policy does not stop navigation, so the steps above are the proof, not the policy. The SHA-256 of each published `index.html` is in the table at the end.
+
+## What the page says
+
+- **Key is on chain** (addresses 1… and short bc1q…). Coins were spent from the address before, or the same key was shown elsewhere on the Bitcoin chain, or the same key spent on Bitcoin Cash after that chain split off in 2017.
+- **Script is on chain** (addresses 3… and long bc1q…). Coins were spent from the address before, so its script and the keys in it are on chain.
+- **Key is public** (addresses bc1p…). A Taproot address carries its key in the address itself.
+- **Not in the list.** At the block of the list nobody had spent from the address, or it held no coins at that block. The list only covers addresses that held coins, so the page cannot tell these two apart. For 1… and short bc1q… it also means the key was not found elsewhere on the Bitcoin chain or on Bitcoin Cash. Keys inside the script of a 3… or long bc1q… address are not checked.
+
+## What the page cannot see
+
+- Anything after the block of the list, and spends that are not in a block yet.
+- Whether the address has coins on it now. The list holds no balances.
+- Keys that got out off chain: an extended public key (xpub) given to a wallet's server, a wallet connected to a web app, a signed message, an announced Lightning channel.
+- The same key used on another chain. Bitcoin Cash is read up to May 2024. Its later blocks, other chains that split from Bitcoin, and networks that take their accounts from Bitcoin keys are not read.
+- Coins in pay to public key outputs, most of them from 2009 and 2010. They have no address, and their key is in the output itself.
+
+## The list
+
+- `all.bin` is the whole list: 8 bytes per address, sorted, no repeats. The 8 bytes are the first 8 bytes of SHA-256 of the address text (bech32 in lower case).
+- `d/000.bin` to `d/fff.bin` are the same list cut by its first 12 bits. Every piece has the same size: 4 bytes of count, the fingerprints, filler, then 32 bytes of SHA-256 of everything before.
+- `meta.json` gives the block, its time, the count, the SHA-256 of `all.bin` and the piece size.
+
+The list holds no balances and no names. Everything in it can be recomputed from the public chain. How it is made, and how it was checked, is in [METHOD.md](METHOD.md).
+
+## Files
+
+- `src/index.src.html` is the page as written.
+- `src/build_site.py` cuts the list into pieces and puts the hashes of the script and the style into the page.
+- `src/test_page.js` runs the script of the built page outside a browser: `node src/test_page.js SITE_DIR`.
+
+## Licence
+
+MIT. No warranty. The page states facts from the public chain. It is not advice.
+
+## Published versions
+
+| Date | Block of the list | Addresses | SHA-256 of `all.bin` | SHA-256 of `index.html` |
+|---|---:|---:|---|---|
