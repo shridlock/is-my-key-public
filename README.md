@@ -45,7 +45,9 @@ The page is one file, `index.html`, with one script and no outside code. Its fir
 
 ## The list
 
-- `all.bin` is the whole list: 8 bytes per address, sorted, no repeats. The 8 bytes are the first 8 bytes of SHA-256 of the address text (bech32 in lower case).
+The list lives in its own repository, [is-my-key-public-data](https://github.com/shridlock/is-my-key-public-data), so that the page and the list can be updated apart. This repository holds the page and nothing changes it but a commit by hand.
+
+- `all.bin` is the whole list: 6 bytes per address, sorted, no repeats. The 6 bytes are the first 6 bytes of SHA-256 of the address text (bech32 in lower case).
 - `d/000.bin` to `d/fff.bin` are the same list cut by its first 12 bits. Every piece has the same size: 4 bytes of count, the fingerprints, filler, then 32 bytes of SHA-256 of everything before.
 - `meta.json` gives the block, its time, the count, the SHA-256 of `all.bin` and the piece size.
 
@@ -54,8 +56,8 @@ The list holds no balances and no names. Everything in it can be recomputed from
 ## Files
 
 - `src/index.src.html` is the page as written.
-- `src/build_site.py` cuts the list into pieces and puts the hashes of the script and the style into the page.
-- `src/test_page.js` runs the script of the built page outside a browser: `node src/test_page.js SITE_DIR`.
+- `src/build_site.py` cuts the list into pieces, and puts the hashes of the script and the style into the page.
+- `src/test_page.js` runs the script of the built page outside a browser: `node src/test_page.js PAGE_DIR`.
 
 ## Licence
 

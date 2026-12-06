@@ -110,7 +110,7 @@ a { color: inherit; }
 
 <h2>The list</h2>
 <p id="meta" class="small">Loading the description of the list…</p>
-<p class="small">The list is made of fingerprints: the first 8 bytes of SHA-256 of the address text. It holds no balances and no names. Everything in it can be recomputed from the public chain. How the list is made is written in the repository.</p>
+<p class="small">The list is made of fingerprints: the first 6 bytes of SHA-256 of the address text. It holds no balances and no names. Everything in it can be recomputed from the public chain. How the list is made is written in the repository.</p>
 
 <hr>
 <p class="small">Source, method and data: <a href="__REPO__" rel="noreferrer">__REPO__</a>. MIT licence, no warranty. This page states facts from the public chain. It is not advice.</p>
@@ -205,9 +205,12 @@ async function readAddress(input) {
 
 // ---------- 2. Looking the address up ----------
 
-// The fingerprint of an address: the first 8 bytes of SHA-256 of its text.
+// The fingerprint of an address: the first 6 bytes of SHA-256 of its text.
+const ENTRY = 6;
+// Where the list lives, as seen from this page.
+const DATA = '__DATA__';
 async function fingerprint(addressText) {
-  return (await sha256(new TextEncoder().encode(addressText))).slice(0, 8);
+  return (await sha256(new TextEncoder().encode(addressText))).slice(0, ENTRY);
 }
 
 // The name of the piece that would hold a fingerprint: its first three hex digits.
@@ -215,13 +218,13 @@ function pieceName(fp) {
   return [fp[0] >> 4, fp[0] & 15, fp[1] >> 4].map(d => d.toString(16)).join('');
 }
 
-// Is the fingerprint in a sorted run of 8-byte fingerprints?
+// Is the fingerprint in a sorted run of fingerprints?
 function contains(list, fp) {
-  let lo = 0, hi = Math.floor(list.length / 8) - 1;
+  let lo = 0, hi = Math.floor(list.length / ENTRY) - 1;
   while (lo <= hi) {
     const mid = (lo + hi) >>> 1;
     let cmp = 0;
-    for (let i = 0; i < 8 && cmp === 0; i++) cmp = list[mid * 8 + i] - fp[i];
+    for (let i = 0; i < ENTRY && cmp === 0; i++) cmp = list[mid * ENTRY + i] - fp[i];
     if (cmp === 0) return true;
     if (cmp < 0) lo = mid + 1; else hi = mid - 1;
   }
@@ -238,13 +241,13 @@ function sameBytes(a, b) {
 // Returns the fingerprints, or throws if the file is cut, damaged or not the piece asked for.
 async function readPiece(buffer, name, expectedBytes) {
   const file = new Uint8Array(buffer);
-  if (file.length < 4 + 8 + 32 || (expectedBytes && file.length !== expectedBytes)) throw new Error('piece size');
+  if (file.length < 4 + ENTRY + 32 || (expectedBytes && file.length !== expectedBytes)) throw new Error('piece size');
   const body = file.subarray(0, file.length - 32);
   if (!sameBytes(await sha256(body), file.subarray(file.length - 32))) throw new Error('piece checksum');
   const count = ((file[0] << 24) | (file[1] << 16) | (file[2] << 8) | file[3]) >>> 0;
-  if (count < 1 || 4 + count * 8 > body.length) throw new Error('piece count');
-  const list = file.subarray(4, 4 + count * 8);
-  if (pieceName(list.subarray(0, 8)) !== name || pieceName(list.subarray(count * 8 - 8)) !== name) throw new Error('wrong piece');
+  if (count < 1 || 4 + count * ENTRY > body.length) throw new Error('piece count');
+  const list = file.subarray(4, 4 + count * ENTRY);
+  if (pieceName(list.subarray(0, ENTRY)) !== name || pieceName(list.subarray((count - 1) * ENTRY)) !== name) throw new Error('wrong piece');
   return list;
 }
 
@@ -256,7 +259,7 @@ const FETCH_OPTIONS = { cache: 'no-store', credentials: 'omit', referrerPolicy: 
 async function isInList(fp) {
   if (wholeList) return contains(wholeList, fp);                 // no network at all
   const name = pieceName(fp);
-  const answer = await fetch('d/' + name + '.bin', FETCH_OPTIONS);
+  const answer = await fetch(DATA + 'd/' + name + '.bin', FETCH_OPTIONS);
   if (!answer.ok) throw new Error('the piece did not load');
   const list = await readPiece(await answer.arrayBuffer(), name, listInfo ? listInfo.piece_bytes : 0);
   return contains(list, fp);
@@ -393,9 +396,9 @@ async function downloadWholeList() {
   try {
     if (!listInfo) await loadListInfo();
     if (!listInfo) throw new Error('no meta');
-    const answer = await fetch('all.bin', FETCH_OPTIONS);
+    const answer = await fetch(DATA + 'all.bin', FETCH_OPTIONS);
     if (!answer.ok) throw new Error('no list');
-    const total = listInfo.count * 8;
+    const total = listInfo.count * ENTRY;
     const reader = answer.body.getReader();
     const parts = [];
     let got = 0;
@@ -424,14 +427,14 @@ async function downloadWholeList() {
 async function loadListInfo() {
   const line = document.getElementById('meta');
   try {
-    const answer = await fetch('meta.json', FETCH_OPTIONS);
+    const answer = await fetch(DATA + 'meta.json', FETCH_OPTIONS);
     if (!answer.ok) throw new Error('no meta');
     const info = await answer.json();
-    if (!Number.isInteger(info.block) || !Number.isInteger(info.count) || !/^[0-9a-f]{64}$/.test(info.sha256) || typeof info.block_time !== 'string') throw new Error('bad meta');
+    if (!Number.isInteger(info.block) || !Number.isInteger(info.count) || !/^[0-9a-f]{64}$/.test(info.sha256) || typeof info.block_time !== 'string' || info.entry_bytes !== ENTRY) throw new Error('bad meta');
     listInfo = info;
     line.textContent = 'As of ' + blockLabel() + ': ' + listInfo.count.toLocaleString('en-US') + ' addresses, ' +
-      (listInfo.count * 8 / 1e6).toFixed(0) + ' MB. SHA-256 of the whole list: ' + listInfo.sha256;
-    document.getElementById('full').textContent = 'Download the whole list (' + (listInfo.count * 8 / 1e6).toFixed(0) + ' MB)';
+      (listInfo.count * ENTRY / 1e6).toFixed(0) + ' MB. SHA-256 of the whole list: ' + listInfo.sha256;
+    document.getElementById('full').textContent = 'Download the whole list (' + (listInfo.count * ENTRY / 1e6).toFixed(0) + ' MB)';
   } catch (e) {
     line.textContent = 'The description of the list did not load.';
   }

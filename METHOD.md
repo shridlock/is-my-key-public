@@ -40,6 +40,6 @@ Taproot addresses are not in the list. The page answers for them by their type.
 
 ## The fingerprint
 
-The first 8 bytes of SHA-256 of the address text. Bech32 addresses are lower case. Base58 addresses are taken as they are.
+The first 6 bytes of SHA-256 of the address text. Bech32 addresses are lower case. Base58 addresses are taken as they are.
 
-With 9,062,346 fingerprints the chance that an address outside the list reads as listed is about 5 in 10^13.
+With 9,062,346 fingerprints of 6 bytes the chance that an address outside the list reads as listed is about 3 in 10^8.
