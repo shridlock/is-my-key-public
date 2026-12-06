@@ -8,7 +8,7 @@ One page that answers one question about one address. It runs in the browser and
 
 The address you type never leaves your browser. It is not sent anywhere, not stored, and not put into the address of the page. What goes out is a request for a part of the list.
 
-- **Quick check.** One request for one piece of the list out of 4,096, picked by the first three hex digits of a hash of the address. All pieces have the same size.
+- **Quick check.** One request for one piece of the list out of 4,096, picked by the first three hex digits of a hash of the address. All pieces have the same size, also after the host compresses them.
 - **Whole list, then offline.** One request for the whole list. After that the page asks the network for nothing.
 
 Who sees what:
@@ -26,7 +26,7 @@ How to see for yourself that your address goes nowhere:
 4. Type the address and read the answer.
 5. Close all private windows. Only then turn the network back on.
 
-The page is one file, `index.html`, with one script and no outside code. Its first lines carry a Content-Security-Policy that makes the browser refuse outside code and background requests to other sites. That policy does not stop navigation, so the steps above are the proof, not the policy. The SHA-256 of each published `index.html` is in the table at the end.
+The page is one file, `index.html`, with one script and no outside code. Its first lines carry a Content-Security-Policy that makes the browser refuse outside code and background requests to other sites. It lets the page fetch only from the folder of the list. That policy does not stop navigation, so the steps above are the test, not the policy. The SHA-256 of each published `index.html` is in the table at the end.
 
 ## What the page says
 
@@ -48,7 +48,7 @@ The page is one file, `index.html`, with one script and no outside code. Its fir
 The list lives in its own repository, [is-my-key-public-data](https://github.com/shridlock/is-my-key-public-data), so that the page and the list can be updated apart. This repository holds the page and nothing changes it but a commit by hand.
 
 - `all.bin` is the whole list: 6 bytes per address, sorted, no repeats. The 6 bytes are the first 6 bytes of SHA-256 of the address text (bech32 in lower case).
-- `d/000.bin` to `d/fff.bin` are the same list cut by its first 12 bits. Every piece has the same size: 4 bytes of count, the fingerprints, filler, then 32 bytes of SHA-256 of everything before.
+- `d/000.bin` to `d/fff.bin` are the same list cut by its first 12 bits. Every piece has the same size, also after the host compresses it. A piece is a body and then 32 bytes of SHA-256 of the body. The body is 4 bytes of count, 4 bytes of the block of the list, the fingerprints and zeros. In the file the body is mixed (XOR) with a fixed public stream of bytes, SHA-256 of `mask NAME I` for I = 0, 1, 2 and so on. That hides nothing. It only keeps the host from compressing the file, so that the size of a reply does not tell which piece it was.
 - `meta.json` gives the block, its time, the count, the SHA-256 of `all.bin` and the piece size.
 
 The list holds no balances and no names. Everything in it can be recomputed from the public chain. How it is made, and how it was checked, is in [METHOD.md](METHOD.md).
@@ -68,3 +68,4 @@ MIT. No warranty. The page states facts from the public chain. It is not advice.
 | Date | Block of the list | Addresses | SHA-256 of `all.bin` | SHA-256 of `index.html` |
 |---|---:|---:|---|---|
 | 2026-12-06 | 978,760 | 9,062,346 | `94407cf1622fbbc76f2bec193358d5330f328f26eae889a1dae65cc88bb4b480` | `8d04ef4250d8a2f6432a8fbe8dcf89f3ef52efe5449456d5ac6f683ea0e89262` |
+| 2026-12-06, second build | 978,760 | 9,062,346 | `94407cf1622fbbc76f2bec193358d5330f328f26eae889a1dae65cc88bb4b480` | `8cc2ae74c99d8cac609e7e44bbcf07eba02bfc56dd1df79ecbff129ae87db81b` |

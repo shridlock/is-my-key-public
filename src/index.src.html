@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- This line makes the browser refuse outside code and background requests to other sites. It does not stop navigation. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '__SCRIPT_HASH__'; style-src '__STYLE_HASH__'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<!-- This line makes the browser refuse outside code, and background requests to anything but the folder of the list. It does not stop navigation. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '__SCRIPT_HASH__'; style-src '__STYLE_HASH__'; connect-src __CONNECT__; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Is the key of my Bitcoin address already public?</title>
@@ -59,7 +59,7 @@ a { color: inherit; }
 <input id="addr" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="bc1q…  1…  3…  bc1p…">
 <button id="go" type="button">Check</button>
 </div>
-<p class="legend small">The page gives one of four answers. Press one to see what it means.<br>
+<p class="legend small">For an address of a kind it knows the page gives one of four answers. Press one to see what it means.<br>
 <button type="button" class="chip open" data-explain="key">Key is on chain</button>
 <button type="button" class="chip open" data-explain="script">Script is on chain</button>
 <button type="button" class="chip open" data-explain="taproot">Key is public</button>
@@ -69,7 +69,7 @@ a { color: inherit; }
 <h2>Privacy</h2>
 <p>The address you type never leaves your browser. It is not sent anywhere, not stored, and not put into the address of the page. What does go out is a request for a part of the list.</p>
 <ul>
-<li><strong>Quick check.</strong> One request for one piece of the list out of 4,096. The piece is picked by the first three hex digits of a hash of your address. All pieces have the same size.</li>
+<li><strong>Quick check.</strong> One request for one piece of the list out of 4,096. The piece is picked by the first three hex digits of a hash of your address. All pieces have the same size, also after the host compresses them.</li>
 <li><strong>Whole list, then offline.</strong> One request for the whole list. After that the page asks the network for nothing. <button id="full" type="button" class="plain">Download the whole list</button> <span id="fullstate" class="small"></span></li>
 </ul>
 <h3>Who sees what</h3>
@@ -88,7 +88,7 @@ a { color: inherit; }
 <li>Close all private windows. Only then turn the network back on.</li>
 </ol>
 <p>Or open the developer tools of your browser, the Network tab, and watch what the page requests when you press Check.</p>
-<p>The whole page is one file with one script and no outside code. View its source. Near the top there is a line that makes the browser refuse outside code and background requests to other sites. That line does not stop a page from sending you to another address, so the steps above are the proof, not the line. The SHA-256 of this file is written in the repository.</p>
+<p>The whole page is one file with one script and no outside code. View its source. Near the top there is a line that makes the browser refuse outside code and background requests to other sites. That line does not stop a page from opening another site with your address in the link, so the steps above are the test, not the line. The SHA-256 of this file is written in the repository.</p>
 
 <h2>What the answers mean</h2>
 <ul>
@@ -110,7 +110,7 @@ a { color: inherit; }
 
 <h2>The list</h2>
 <p id="meta" class="small">Loading the description of the list…</p>
-<p class="small">The list is made of fingerprints: the first 6 bytes of SHA-256 of the address text. It holds no balances and no names. Everything in it can be recomputed from the public chain. How the list is made is written in the repository.</p>
+<p class="small">The list is made of fingerprints: the first 6 bytes of SHA-256 of the address text. It holds no balances and no names. A fingerprint can match by chance: about 3 times in 100 million an address outside the list would read as listed. Everything in it can be recomputed from the public chain. How the list is made is written in the repository.</p>
 
 <hr>
 <p class="small">Source, method and data: <a href="__REPO__" rel="noreferrer">__REPO__</a>. MIT licence, no warranty. This page states facts from the public chain. It is not advice.</p>
@@ -237,16 +237,32 @@ function sameBytes(a, b) {
   return true;
 }
 
-// A piece file: 4 bytes of count, the fingerprints, filler up to a fixed size, then SHA-256 of all that came before.
-// Returns the fingerprints, or throws if the file is cut, damaged or not the piece asked for.
-async function readPiece(buffer, name, expectedBytes) {
+// A piece file is a body and then 32 bytes of SHA-256 of the body.
+// The body is 4 bytes of count, 4 bytes of the block of the list, the fingerprints, and zeros up to a fixed size.
+// In the file the body is mixed (XOR) with a fixed public stream of bytes. That is not a secret and hides nothing:
+// it only keeps the host from compressing the file, so that every piece is the same size on the wire too.
+async function pieceMask(name, length) {
+  const out = new Uint8Array(length);
+  const text = new TextEncoder();
+  for (let i = 0, at = 0; at < length; i++, at += 32) {
+    out.set((await sha256(text.encode('mask ' + name + ' ' + i))).subarray(0, Math.min(32, length - at)), at);
+  }
+  return out;
+}
+
+// Returns the fingerprints, or throws if the file is cut, damaged, from another list or not the piece asked for.
+async function readPiece(buffer, name, expectedBytes, expectedBlock) {
   const file = new Uint8Array(buffer);
-  if (file.length < 4 + ENTRY + 32 || (expectedBytes && file.length !== expectedBytes)) throw new Error('piece size');
-  const body = file.subarray(0, file.length - 32);
+  if (file.length < 8 + ENTRY + 32 || file.length !== expectedBytes) throw new Error('piece size');
+  const mask = await pieceMask(name, file.length - 32);
+  const body = new Uint8Array(file.length - 32);
+  for (let i = 0; i < body.length; i++) body[i] = file[i] ^ mask[i];
   if (!sameBytes(await sha256(body), file.subarray(file.length - 32))) throw new Error('piece checksum');
-  const count = ((file[0] << 24) | (file[1] << 16) | (file[2] << 8) | file[3]) >>> 0;
-  if (count < 1 || 4 + count * ENTRY > body.length) throw new Error('piece count');
-  const list = file.subarray(4, 4 + count * ENTRY);
+  const number = at => ((body[at] << 24) | (body[at + 1] << 16) | (body[at + 2] << 8) | body[at + 3]) >>> 0;
+  const count = number(0);
+  if (number(4) !== expectedBlock) throw new Error('piece of another list');
+  if (count < 1 || 8 + count * ENTRY > body.length) throw new Error('piece count');
+  const list = body.subarray(8, 8 + count * ENTRY);
   if (pieceName(list.subarray(0, ENTRY)) !== name || pieceName(list.subarray((count - 1) * ENTRY)) !== name) throw new Error('wrong piece');
   return list;
 }
@@ -258,10 +274,12 @@ const FETCH_OPTIONS = { cache: 'no-store', credentials: 'omit', referrerPolicy: 
 
 async function isInList(fp) {
   if (wholeList) return contains(wholeList, fp);                 // no network at all
+  if (!listInfo) await loadListInfo();
+  if (!listInfo) throw new Error('the description of the list did not load');
   const name = pieceName(fp);
   const answer = await fetch(DATA + 'd/' + name + '.bin', FETCH_OPTIONS);
   if (!answer.ok) throw new Error('the piece did not load');
-  const list = await readPiece(await answer.arrayBuffer(), name, listInfo ? listInfo.piece_bytes : 0);
+  const list = await readPiece(await answer.arrayBuffer(), name, listInfo.piece_bytes, listInfo.block);
   return contains(list, fp);
 }
 
@@ -300,18 +318,19 @@ function show(kind, title, lines, addressText) {
 
 // Things that must never be typed here. Returns a warning or null.
 function dangerousInput(input) {
-  const text = input.slice(0, 2000);
-  if (/[xyzXYZ](pub|prv)[1-9A-HJ-NP-Za-km-z]{50,}/.test(text)) {
+  const text = input.slice(0, 4000);
+  const B58 = '1-9A-HJ-NP-Za-km-z';
+  if (new RegExp('[xyztuvXYZTUV](pub|prv)[' + B58 + ']{50,}').test(text)) {
     return 'This holds an extended key (xpub or xprv). An xpub shows all your addresses and their keys, so it must not be pasted into web pages. Check addresses one by one. The field has been cleared.';
   }
-  if (text.split(/[\s,;._-]+/).filter(Boolean).length >= 3) {
+  if (text.split(/[\s,;._\/|-]+/).filter(Boolean).length >= 3) {
     return 'This looks like several words. If it is a seed phrase, do not type it here or on any other site. This page takes one address and nothing else. The field has been cleared.';
   }
-  if (/^[5KL][1-9A-HJ-NP-Za-km-z]{50,51}$/.test(text) || /^6P[1-9A-HJ-NP-Za-km-z]{56}$/.test(text) || /^S[1-9A-HJ-NP-Za-km-z]{21,29}$/.test(text)) {
+  if (new RegExp('(^|[^' + B58 + '])([5KL][' + B58 + ']{50,51}|6P[' + B58 + ']{56})($|[^' + B58 + '])').test(text) || /^S[1-9A-HJ-NP-Za-km-z]{21,29}$/.test(text)) {
     return 'This looks like a private key. Never type a private key into a web page. The field has been cleared.';
   }
-  if (/^(0x)?[0-9a-fA-F]{64}$/.test(text)) {
-    return 'This is 64 hex characters: a private key or a transaction id, not an address. If it is a key, never type it into a web page. The field has been cleared.';
+  if (/(^|[^0-9a-fA-F])(0x)?[0-9a-fA-F]{64,}($|[^0-9a-fA-F])/.test(text)) {
+    return 'This is a long run of hex characters: a private key, a seed or a transaction id, not an address. If it is a key or a seed, never type it into a web page. The field has been cleared.';
   }
   return null;
 }
@@ -340,7 +359,7 @@ const EXPLAIN = {
 function explain(which) {
   ++lastCheck;                                       // a check that is still running must not overwrite this
   const [kind, title, lines] = EXPLAIN[which];
-  show(kind, title, ['This is an explanation. It is not an answer about any address.', ...lines]);
+  show(kind, 'What \u201c' + title + '\u201d means', ['This is an explanation. It is not an answer about any address.', ...lines]);
 }
 
 async function check() {
@@ -348,12 +367,11 @@ async function check() {
   const input = field.value.trim();
   if (!input) return;
   const mine = ++lastCheck;
-  const danger = dangerousInput(input);
-  if (danger) { field.value = ''; show('bad', 'Do not type this', [danger]); return; }
-
   const address = await readAddress(input);
   if (mine !== lastCheck) return;
   if (!address) {
+    const danger = dangerousInput(input);                        // asked only when the text is not an address
+    if (danger) { field.value = ''; show('bad', 'Do not type this', [danger]); return; }
     show('bad', 'Not a Bitcoin address', ['This does not read as a Bitcoin mainnet address. Check for a typo: the checksum does not match or the form is unknown.']);
     return;
   }
@@ -425,16 +443,17 @@ async function downloadWholeList() {
 }
 
 async function loadListInfo() {
-  const line = document.getElementById('meta');
+  const onPage = typeof document !== 'undefined';
+  const line = onPage ? document.getElementById('meta') : {};
   try {
     const answer = await fetch(DATA + 'meta.json', FETCH_OPTIONS);
     if (!answer.ok) throw new Error('no meta');
     const info = await answer.json();
-    if (!Number.isInteger(info.block) || !Number.isInteger(info.count) || !/^[0-9a-f]{64}$/.test(info.sha256) || typeof info.block_time !== 'string' || info.entry_bytes !== ENTRY) throw new Error('bad meta');
+    if (!Number.isInteger(info.block) || !Number.isInteger(info.count) || !/^[0-9a-f]{64}$/.test(info.sha256) || typeof info.block_time !== 'string' || info.entry_bytes !== ENTRY || !Number.isInteger(info.piece_bytes)) throw new Error('bad meta');
     listInfo = info;
     line.textContent = 'As of ' + blockLabel() + ': ' + listInfo.count.toLocaleString('en-US') + ' addresses, ' +
       (listInfo.count * ENTRY / 1e6).toFixed(0) + ' MB. SHA-256 of the whole list: ' + listInfo.sha256;
-    document.getElementById('full').textContent = 'Download the whole list (' + (listInfo.count * ENTRY / 1e6).toFixed(0) + ' MB)';
+    if (onPage) document.getElementById('full').textContent = 'Download the whole list (' + (listInfo.count * ENTRY / 1e6).toFixed(0) + ' MB)';
   } catch (e) {
     line.textContent = 'The description of the list did not load.';
   }

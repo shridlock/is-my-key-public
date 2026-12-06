@@ -1,7 +1,7 @@
 // Tests of the page script outside a browser: node test_page.js PAGE_DIR [address=1|0 ...]
 // PAGE_DIR holds index.html. The list is found the way the page finds it.
 // Loads the script exactly as it stands in index.html (no document there, so the page wiring is skipped).
-const fs = require('fs'), path = require('path'), vm = require('vm'), nodeCrypto = require('crypto');
+const fs = require('fs'), path = require('path'), vm = require('vm'), nodeCrypto = require('crypto'), zlib = require('zlib');
 const site = process.argv[2];
 const html = fs.readFileSync(path.join(site, 'index.html'), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
@@ -11,15 +11,16 @@ const E = meta.entry_bytes;
 const toBuf = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
 let served = null;                                   // when set, the fake network serves this instead of the file
 const ctx = { crypto: globalThis.crypto, TextEncoder, BigInt, Uint8Array, Array, Number, Math, console,
-  fetch: async (url) => { const p = path.join(site, url); if (!fs.existsSync(p)) return { ok: false }; const b = served || fs.readFileSync(p); return { ok: true, arrayBuffer: async () => toBuf(b) }; } };
+  fetch: async (url) => { const p = path.join(site, url); if (!fs.existsSync(p)) return { ok: false }; const b = served || fs.readFileSync(p); return { ok: true, arrayBuffer: async () => toBuf(b), json: async () => JSON.parse(b.toString()) }; } };
 vm.createContext(ctx);
-vm.runInContext(script + '\nthis.T = { readAddress, fingerprint, pieceName, contains, isInList, dangerousInput, readPiece, EXPLAIN, ENTRY };', ctx);
+vm.runInContext(script + '\nthis.T = { readAddress, fingerprint, pieceName, contains, isInList, dangerousInput, readPiece, loadListInfo, EXPLAIN, ENTRY };', ctx);
 const T = ctx.T;
 let bad = 0, n = 0;
 const ok = (cond, what) => { n++; if (!cond) { bad++; console.log('FAIL', what); } };
 const throws = async (f, what) => { let t = false; try { await f(); } catch (e) { t = true; } ok(t, what); };
 const fpRef = a => nodeCrypto.createHash('sha256').update(a, 'utf8').digest().subarray(0, E);
 (async () => {
+  await T.loadListInfo();                           // the page reads meta.json before it reads any piece
   // 1. address forms
   const good = [
     ['1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa', 'P2PKH'], ['3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy', 'P2SH'],
@@ -57,24 +58,29 @@ const fpRef = a => nodeCrypto.createHash('sha256').update(a, 'utf8').digest().su
     'xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8',
     'wpkh([d34db33f/84h/0h/0h]xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8/0/*)',
     'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', '0xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'];
+  danger.push('p2wpkh:KwdMAjGmerYanjeui5SHS7JkmpZvVipYvB2LJGU1ZxJwYvP98617', 'key=5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ', '"KwdMAjGmerYanjeui5SHS7JkmpZvVipYvB2LJGU1ZxJwYvP98617"',
+    'KwdMAjGmerYanjeui5SHS7JkmpZvVipYvB2LJGU1ZxJwYvP98617 5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ', 'ab'.repeat(64), 'abandon/ability/able/about',
+    'tprv8ZgxMBicQKsPeDgjzdC36fs6bMjGApWDNLR9erAXMs5skhMv36j9MV5ecvfavji5khqjWaWSFhN3YcCUUdiKH6isR4Pwy3U5y5egddBr16m');
   for (const d of danger) ok(T.dangerousInput(d), 'danger ' + d.slice(0, 24));
+  { const a = 'bc1qxprvfk7xxsh7euy7pkgjzs7hrfhdvav5m3zngqttzp3gx7q76zds5asz0v'; const r = await T.readAddress(a); ok(r && r.type === 'P2WSH', 'an address with xprv inside it is read as an address first'); }
   for (const [a] of good) ok(T.dangerousInput(a) === null, 'address is not dangerous ' + a);
   ok(Object.keys(T.EXPLAIN).join() === 'key,script,taproot,none' && Object.values(T.EXPLAIN).every(e => e.length === 3 && e[2].length >= 2), 'four explanations');
   for (const k of ['key', 'script', 'taproot', 'none']) ok(html.includes('data-explain="' + k + '"'), 'button for ' + k);
   // 5. piece files: every one has the declared size; a cut, damaged or foreign piece is refused
   const all = fs.readFileSync(path.join(data, 'all.bin')); const cnt = all.length / E;
   ok(cnt === meta.count && nodeCrypto.createHash('sha256').update(all).digest('hex') === meta.sha256, 'all.bin matches meta');
-  let total = 0, sameSize = true;
+  let total = 0, sameSize = true; const gz = new Set();
   for (let i = 0; i < 4096; i++) { const name = i.toString(16).padStart(3, '0'); const f = fs.readFileSync(path.join(data, 'd', name + '.bin')); if (f.length !== meta.piece_bytes) sameSize = false;
-    const list = await T.readPiece(toBuf(f), name, meta.piece_bytes); total += list.length / E; if (i % 512 === 0) ok(Buffer.from(list).equals(all.subarray((total - list.length / E) * E, total * E)), 'piece ' + name + ' equals its part of all.bin'); }
-  ok(sameSize, 'all pieces have one size'); ok(total === cnt, 'pieces together hold every entry: ' + total + ' of ' + cnt);
+    const list = await T.readPiece(toBuf(f), name, meta.piece_bytes, meta.block); total += list.length / E; gz.add(zlib.gzipSync(f, { level: 9 }).length); if (i % 512 === 0) ok(Buffer.from(list).equals(all.subarray((total - list.length / E) * E, total * E)), 'piece ' + name + ' equals its part of all.bin'); }
+  ok(sameSize, 'all pieces have one size'); ok(gz.size === 1, 'all pieces have one size after gzip too, sizes seen: ' + [...gz].join(',')); ok(total === cnt, 'pieces together hold every entry: ' + total + ' of ' + cnt);
   const p0 = fs.readFileSync(path.join(data, 'd', '0a7.bin'));
-  await throws(() => T.readPiece(toBuf(p0.subarray(0, p0.length - E)), '0a7', meta.piece_bytes), 'cut piece refused');
-  await throws(() => T.readPiece(toBuf(p0.subarray(0, p0.length - E)), '0a7', 0), 'cut piece refused without a declared size');
-  const flip = Buffer.from(p0); flip[100] ^= 1; await throws(() => T.readPiece(toBuf(flip), '0a7', meta.piece_bytes), 'damaged piece refused');
-  await throws(() => T.readPiece(toBuf(p0), '0a8', meta.piece_bytes), 'foreign piece refused');
-  await throws(() => T.readPiece(toBuf(Buffer.from('<!doctype html><html><body>Not found</body></html>')), '0a7', 0), 'html body refused');
-  await throws(() => T.readPiece(toBuf(Buffer.alloc(0)), '0a7', 0), 'empty body refused');
+  await throws(() => T.readPiece(toBuf(p0.subarray(0, p0.length - E)), '0a7', meta.piece_bytes, meta.block), 'cut piece refused');
+  await throws(() => T.readPiece(toBuf(p0.subarray(0, p0.length - E)), '0a7', p0.length - E, meta.block), 'cut piece refused even if the size is declared to match');
+  await throws(() => T.readPiece(toBuf(p0), '0a7', meta.piece_bytes, meta.block + 1), 'piece of another list refused');
+  const flip = Buffer.from(p0); flip[100] ^= 1; await throws(() => T.readPiece(toBuf(flip), '0a7', meta.piece_bytes, meta.block), 'damaged piece refused');
+  await throws(() => T.readPiece(toBuf(p0), '0a8', meta.piece_bytes, meta.block), 'foreign piece refused');
+  await throws(() => T.readPiece(toBuf(Buffer.from('<!doctype html><html><body>Not found</body></html>')), '0a7', meta.piece_bytes, meta.block), 'html body refused');
+  await throws(() => T.readPiece(toBuf(Buffer.alloc(0)), '0a7', meta.piece_bytes, meta.block), 'empty body refused');
   served = Buffer.from('<html>error page with status 200</html>'.repeat(600)); await throws(() => T.isInList(new Uint8Array(all.subarray(0, E))), 'a 200 reply with junk gives no answer'); served = null;
   // 6. real data: sampled fingerprints are found through their piece, a changed one agrees with the whole list
   let prev = null, sorted = true;
