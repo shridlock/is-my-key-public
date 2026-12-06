@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- This line makes the browser refuse outside code, and background requests to anything but the folder of the list. It does not stop navigation. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qM1I5VbXF2OWbdgBYIy7Xc59GMd6grqpjTvCDrlWWXU='; style-src 'sha256-UFy3jaOoSbT3gwRkuq5FNL6so1P1R1d3HbWC9tgksmU='; connect-src https://shridlock.github.io/is-my-key-public-data/; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Is the key of my Bitcoin address already public?</title>
+<style>
+:root { --bg:#fbfaf7; --fg:#1c1b19; --mut:#5d5a54; --line:#d9d5cc; --card:#ffffff; --amber:#8a5200; --amberbg:#fff3dc; --blue:#1f4e79; --bluebg:#e8f0f8; --red:#9b1c1c; --redbg:#fde8e6; --btn:#1c1b19; --btnfg:#ffffff; }
+@media (prefers-color-scheme: dark) { :root { --bg:#161513; --fg:#eeebe4; --mut:#a8a39a; --line:#3a3731; --card:#1f1e1b; --amber:#ffc56b; --amberbg:#3a2a0c; --blue:#9cc7f0; --bluebg:#14283b; --red:#ffaaa2; --redbg:#3d1614; --btn:#eeebe4; --btnfg:#161513; } }
+* { box-sizing: border-box; }
+html { background: var(--bg); color: var(--fg); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { margin: 0; }
+main { max-width: 43rem; margin: 0 auto; padding: 2.2rem 1.1rem 4rem; overflow-wrap: break-word; }
+h1 { font-size: 1.7rem; line-height: 1.2; margin: 0 0 .7rem; letter-spacing: -.01em; }
+h2 { font-size: 1.2rem; margin: 2.4rem 0 .5rem; }
+h3 { font-size: 1rem; margin: 1.3rem 0 .3rem; }
+p, li { margin: .5rem 0; }
+ol, ul { padding-left: 1.3rem; }
+.lead { color: var(--mut); margin-top: 0; }
+.never { border-left: 4px solid var(--red); background: var(--redbg); padding: .6rem .8rem; border-radius: 0 6px 6px 0; }
+label { display: block; font-weight: 600; margin: 1.6rem 0 .35rem; }
+.row { display: flex; gap: .5rem; flex-wrap: wrap; }
+input { flex: 1 1 16rem; min-width: 0; font: 15px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: .7rem .75rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); }
+button { font: inherit; font-weight: 600; padding: .62rem 1.05rem; border: 1px solid var(--btn); border-radius: 6px; background: var(--btn); color: var(--btnfg); cursor: pointer; }
+button.plain { background: transparent; color: var(--fg); border-color: var(--line); font-weight: 500; }
+button:disabled { opacity: .55; cursor: default; }
+input:focus-visible, button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.legend { margin: .7rem 0 0; }
+.chip { font-size: .85rem; font-weight: 600; padding: .22rem .7rem; margin: .3rem .25rem 0 0; border-radius: 999px; background: transparent; }
+.chip.open { color: var(--amber); border-color: var(--amber); }
+.chip.none { color: var(--blue); border-color: var(--blue); }
+#out { margin-top: 1rem; min-height: 1px; }
+.v { border-left: 4px solid; padding: .7rem .9rem; border-radius: 0 6px 6px 0; }
+.v b { display: block; font-size: 1.1rem; margin-bottom: .2rem; }
+.v p { margin: .3rem 0 0; }
+.v .which { font: .8rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--mut); overflow-wrap: anywhere; }
+.v.open { border-color: var(--amber); background: var(--amberbg); }
+.v.open b { color: var(--amber); }
+.v.none { border-color: var(--blue); background: var(--bluebg); }
+.v.none b { color: var(--blue); }
+.v.bad { border-color: var(--red); background: var(--redbg); }
+.v.bad b { color: var(--red); }
+.small { color: var(--mut); font-size: .9rem; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 2.4rem 0 0; }
+a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+<h1>Is the key of my Bitcoin address already public?</h1>
+<p class="lead">Type an address. The check runs in your browser. The page is static files on a public host (GitHub Pages): its author runs no server and sees no logs. It asks for an address only.</p>
+<p class="never"><strong>Never type a seed phrase or a private key into any checker.</strong> No honest check needs them.</p>
+
+<label for="addr">Bitcoin address</label>
+<div class="row">
+<input id="addr" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="bc1q…  1…  3…  bc1p…">
+<button id="go" type="button">Check</button>
+</div>
+<p class="legend small">For an address of a kind it knows the page gives one of four answers. Press one to see what it means.<br>
+<button type="button" class="chip open" data-explain="key">Key is on chain</button>
+<button type="button" class="chip open" data-explain="script">Script is on chain</button>
+<button type="button" class="chip open" data-explain="taproot">Key is public</button>
+<button type="button" class="chip none" data-explain="none">Not in the list</button></p>
+<div id="out" role="status" aria-live="polite"></div>
+
+<h2>Privacy</h2>
+<p>The address you type never leaves your browser. It is not sent anywhere, not stored, and not put into the address of the page. What does go out is a request for a part of the list.</p>
+<ul>
+<li><strong>Quick check.</strong> One request for one piece of the list out of 4,096. The piece is picked by the first three hex digits of a hash of your address. All pieces have the same size, also after the host compresses them.</li>
+<li><strong>Whole list, then offline.</strong> One request for the whole list. After that the page asks the network for nothing. <button id="full" type="button" class="plain">Download the whole list</button> <span id="fullstate" class="small"></span></li>
+</ul>
+<h3>Who sees what</h3>
+<ul>
+<li><strong>The author of this page:</strong> nothing. There is no server of mine behind it, no logs, no counters and no cookies.</li>
+<li><strong>The host, GitHub Pages:</strong> your IP address, the time and which files were asked for. In a quick check that is the number of the piece. Thousands of other addresses with coins share each piece, but several addresses of one wallet checked from one place can single the wallet out. For more than one address use the whole list.</li>
+<li><strong>Somebody who watches the network:</strong> that you opened this site and how much data came back. The pieces are all one size, so the size does not tell which piece it was.</li>
+<li><strong>Your own browser:</strong> extensions can read any page you open. A private window usually runs without them.</li>
+</ul>
+<h3>How to see for yourself that your address goes nowhere</h3>
+<ol>
+<li>Open this page in a private window.</li>
+<li>Press “Download the whole list” and wait until it says the list is loaded.</li>
+<li>Turn the network off.</li>
+<li>Type the address and read the answer.</li>
+<li>Close all private windows. Only then turn the network back on.</li>
+</ol>
+<p>Or open the developer tools of your browser, the Network tab, and watch what the page requests when you press Check.</p>
+<p>The whole page is one file with one script and no outside code. View its source. Near the top there is a line that makes the browser refuse outside code and background requests to other sites. That line does not stop a page from opening another site with your address in the link, so the steps above are the test, not the line. The SHA-256 of this file is written in the repository.</p>
+
+<h2>What the answers mean</h2>
+<ul>
+<li><strong>Key is on chain</strong> (addresses 1… and short bc1q…). Coins were spent from the address before, or the same key was shown elsewhere on the Bitcoin chain, or the same key spent on Bitcoin Cash after that chain split off in 2017.</li>
+<li><strong>Script is on chain</strong> (addresses 3… and long bc1q…). Coins were spent from the address before, so its script and the keys in it are on chain.</li>
+<li><strong>Key is public</strong> (addresses bc1p…). A Taproot address carries its key in the address itself.</li>
+<li><strong>Not in the list.</strong> At the block of the list nobody had spent from the address, or it held no coins at that block. The list only covers addresses that held coins, so this page cannot tell these two apart. For 1… and short bc1q… it also means the key was not found elsewhere on the Bitcoin chain or on Bitcoin Cash. Keys inside the script of a 3… or long bc1q… address are not checked.</li>
+</ul>
+<p>What is public stays public for everything that sits on the address.</p>
+
+<h2>What this page cannot see</h2>
+<ul>
+<li>Anything after the block of the list, and spends that are not in a block yet.</li>
+<li>Whether the address has coins on it now. The list holds no balances.</li>
+<li>Keys that got out off chain: an extended public key (xpub) given to a wallet’s server, a wallet connected to a web app, a signed message, an announced Lightning channel.</li>
+<li>The same key used on another chain. Bitcoin Cash is read up to May 2024. Its later blocks, other chains that split from Bitcoin, and networks that take their accounts from Bitcoin keys are not read.</li>
+<li>Coins in pay to public key outputs, most of them from 2009 and 2010. They have no address, and their key is in the output itself.</li>
+</ul>
+
+<h2>The list</h2>
+<p id="meta" class="small">Loading the description of the list…</p>
+<p class="small">The list is made of fingerprints: the first 6 bytes of SHA-256 of the address text. It holds no balances and no names. A fingerprint can match by chance: about 3 times in 100 million an address outside the list would read as listed. Everything in it can be recomputed from the public chain. How the list is made is written in the repository.</p>
+
+<hr>
+<p class="small">Source, method and data: <a href="https://github.com/shridlock/is-my-key-public" rel="noreferrer">https://github.com/shridlock/is-my-key-public</a>. MIT licence, no warranty. This page states facts from the public chain. It is not advice.</p>
+</main>
+<script>
+'use strict';
+
+// ---------- 1. Reading an address ----------
+
+const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const BECH32 = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+const MAX_INPUT = 100;                      // the longest address is 90 characters
+
+async function sha256(bytes) {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+}
+
+// Base58 text -> bytes, or null.
+function base58Bytes(text) {
+  let zeros = 0;
+  while (zeros < text.length && text[zeros] === '1') zeros++;
+  let n = 0n;
+  for (const ch of text) {
+    const i = BASE58.indexOf(ch);
+    if (i < 0) return null;
+    n = n * 58n + BigInt(i);
+  }
+  const tail = [];
+  while (n > 0n) { tail.unshift(Number(n & 255n)); n >>= 8n; }
+  const out = new Uint8Array(zeros + tail.length);
+  out.set(tail, zeros);
+  return out;
+}
+
+// Addresses that start with 1 or 3.
+async function readBase58Address(text) {
+  const raw = base58Bytes(text);
+  if (!raw || raw.length !== 25) return null;
+  const sum = await sha256(await sha256(raw.slice(0, 21)));
+  for (let i = 0; i < 4; i++) if (sum[i] !== raw[21 + i]) return null;
+  if (raw[0] === 0x00) return { type: 'P2PKH', text };
+  if (raw[0] === 0x05) return { type: 'P2SH', text };
+  return null;
+}
+
+function bech32Polymod(values) {
+  const GEN = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+  let chk = 1;
+  for (const v of values) {
+    const top = chk >>> 25;
+    chk = ((chk & 0x1ffffff) << 5) ^ v;
+    for (let i = 0; i < 5; i++) if ((top >>> i) & 1) chk ^= GEN[i];
+  }
+  return chk >>> 0;
+}
+
+// Addresses that start with bc1.
+function readSegwitAddress(input) {
+  if (input !== input.toLowerCase() && input !== input.toUpperCase()) return null;   // mixed case is not allowed
+  const text = input.toLowerCase();
+  if (!text.startsWith('bc1') || text.length < 14 || text.length > 90) return null;
+  const data = [];
+  for (const ch of text.slice(3)) {
+    const i = BECH32.indexOf(ch);
+    if (i < 0) return null;
+    data.push(i);
+  }
+  const check = bech32Polymod([3, 3, 0, 2, 3, ...data]);        // 3,3,0,2,3 is the prefix "bc"
+  const version = data[0];
+  const program = [];
+  let acc = 0, bits = 0;
+  for (const v of data.slice(1, -6)) {
+    acc = (acc << 5) | v;
+    bits += 5;
+    if (bits >= 8) { bits -= 8; program.push((acc >> bits) & 255); acc &= (1 << bits) - 1; }
+  }
+  if (bits >= 5 || acc !== 0) return null;                       // bad padding
+  const BECH32_OK = 1, BECH32M_OK = 0x2bc830a3;
+  if (version === 0 && check === BECH32_OK && program.length === 20) return { type: 'P2WPKH', text };
+  if (version === 0 && check === BECH32_OK && program.length === 32) return { type: 'P2WSH', text };
+  if (version === 1 && check === BECH32M_OK && program.length === 32) return { type: 'P2TR', text };
+  if (version >= 1 && version <= 16 && check === BECH32M_OK && program.length >= 2 && program.length <= 40) return { type: 'OTHER', text };
+  return null;
+}
+
+async function readAddress(input) {
+  if (input.length > MAX_INPUT || !/^[\x21-\x7e]+$/.test(input)) return null;       // plain visible ASCII only
+  if (/^[13]/.test(input)) return readBase58Address(input);
+  if (/^bc1/i.test(input)) return readSegwitAddress(input);
+  return null;
+}
+
+// ---------- 2. Looking the address up ----------
+
+// The fingerprint of an address: the first 6 bytes of SHA-256 of its text.
+const ENTRY = 6;
+// Where the list lives, as seen from this page.
+const DATA = '../is-my-key-public-data/';
+async function fingerprint(addressText) {
+  return (await sha256(new TextEncoder().encode(addressText))).slice(0, ENTRY);
+}
+
+// The name of the piece that would hold a fingerprint: its first three hex digits.
+function pieceName(fp) {
+  return [fp[0] >> 4, fp[0] & 15, fp[1] >> 4].map(d => d.toString(16)).join('');
+}
+
+// Is the fingerprint in a sorted run of fingerprints?
+function contains(list, fp) {
+  let lo = 0, hi = Math.floor(list.length / ENTRY) - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    let cmp = 0;
+    for (let i = 0; i < ENTRY && cmp === 0; i++) cmp = list[mid * ENTRY + i] - fp[i];
+    if (cmp === 0) return true;
+    if (cmp < 0) lo = mid + 1; else hi = mid - 1;
+  }
+  return false;
+}
+
+function sameBytes(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+// A piece file is a body and then 32 bytes of SHA-256 of the body.
+// The body is 4 bytes of count, 4 bytes of the block of the list, the fingerprints, and zeros up to a fixed size.
+// In the file the body is mixed (XOR) with a fixed public stream of bytes. That is not a secret and hides nothing:
+// it only keeps the host from compressing the file, so that every piece is the same size on the wire too.
+async function pieceMask(name, length) {
+  const out = new Uint8Array(length);
+  const text = new TextEncoder();
+  for (let i = 0, at = 0; at < length; i++, at += 32) {
+    out.set((await sha256(text.encode('mask ' + name + ' ' + i))).subarray(0, Math.min(32, length - at)), at);
+  }
+  return out;
+}
+
+// Returns the fingerprints, or throws if the file is cut, damaged, from another list or not the piece asked for.
+async function readPiece(buffer, name, expectedBytes, expectedBlock) {
+  const file = new Uint8Array(buffer);
+  if (file.length < 8 + ENTRY + 32 || file.length !== expectedBytes) throw new Error('piece size');
+  const mask = await pieceMask(name, file.length - 32);
+  const body = new Uint8Array(file.length - 32);
+  for (let i = 0; i < body.length; i++) body[i] = file[i] ^ mask[i];
+  if (!sameBytes(await sha256(body), file.subarray(file.length - 32))) throw new Error('piece checksum');
+  const number = at => ((body[at] << 24) | (body[at + 1] << 16) | (body[at + 2] << 8) | body[at + 3]) >>> 0;
+  const count = number(0);
+  if (number(4) !== expectedBlock) throw new Error('piece of another list');
+  if (count < 1 || 8 + count * ENTRY > body.length) throw new Error('piece count');
+  const list = body.subarray(8, 8 + count * ENTRY);
+  if (pieceName(list.subarray(0, ENTRY)) !== name || pieceName(list.subarray((count - 1) * ENTRY)) !== name) throw new Error('wrong piece');
+  return list;
+}
+
+let wholeList = null;       // filled by "Download the whole list"
+let listInfo = null;        // meta.json: block, block_time, count, sha256, piece_bytes
+
+const FETCH_OPTIONS = { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' };
+
+async function isInList(fp) {
+  if (wholeList) return contains(wholeList, fp);                 // no network at all
+  if (!listInfo) await loadListInfo();
+  if (!listInfo) throw new Error('the description of the list did not load');
+  const name = pieceName(fp);
+  const answer = await fetch(DATA + 'd/' + name + '.bin', FETCH_OPTIONS);
+  if (!answer.ok) throw new Error('the piece did not load');
+  const list = await readPiece(await answer.arrayBuffer(), name, listInfo.piece_bytes, listInfo.block);
+  return contains(list, fp);
+}
+
+// ---------- 3. The page ----------
+
+function hex(bytes) {
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function blockLabel() {
+  if (!listInfo) return 'the block of the list';
+  return 'block ' + listInfo.block.toLocaleString('en-US') + ' (' + listInfo.block_time.slice(0, 10) + ')';
+}
+
+function show(kind, title, lines, addressText) {
+  const out = document.getElementById('out');
+  out.textContent = '';
+  const box = document.createElement('div');
+  box.className = 'v ' + kind;
+  const head = document.createElement('b');
+  head.textContent = title;
+  box.appendChild(head);
+  if (addressText) {
+    const which = document.createElement('p');
+    which.className = 'which';
+    which.textContent = addressText;
+    box.appendChild(which);
+  }
+  for (const line of lines) {
+    const p = document.createElement('p');
+    p.textContent = line;
+    box.appendChild(p);
+  }
+  out.appendChild(box);
+}
+
+// Things that must never be typed here. Returns a warning or null.
+function dangerousInput(input) {
+  const text = input.slice(0, 4000);
+  const B58 = '1-9A-HJ-NP-Za-km-z';
+  if (new RegExp('[xyztuvXYZTUV](pub|prv)[' + B58 + ']{50,}').test(text)) {
+    return 'This holds an extended key (xpub or xprv). An xpub shows all your addresses and their keys, so it must not be pasted into web pages. Check addresses one by one. The field has been cleared.';
+  }
+  if (text.split(/[\s,;._\/|-]+/).filter(Boolean).length >= 3) {
+    return 'This looks like several words. If it is a seed phrase, do not type it here or on any other site. This page takes one address and nothing else. The field has been cleared.';
+  }
+  if (new RegExp('(^|[^' + B58 + '])([5KL][' + B58 + ']{50,51}|6P[' + B58 + ']{56})($|[^' + B58 + '])').test(text) || /^S[1-9A-HJ-NP-Za-km-z]{21,29}$/.test(text)) {
+    return 'This looks like a private key. Never type a private key into a web page. The field has been cleared.';
+  }
+  if (/(^|[^0-9a-fA-F])(0x)?[0-9a-fA-F]{64,}($|[^0-9a-fA-F])/.test(text)) {
+    return 'This is a long run of hex characters: a private key, a seed or a transaction id, not an address. If it is a key or a seed, never type it into a web page. The field has been cleared.';
+  }
+  return null;
+}
+
+let lastCheck = 0;           // only the newest check may write its answer
+
+// What each answer means. Shown when a button under the address field is pressed.
+const EXPLAIN = {
+  key: ['open', 'Key is on chain', [
+    'For addresses that start with 1, and for bc1q addresses of 42 characters.',
+    'Coins were spent from the address before, or the same key was shown elsewhere: on the Bitcoin chain, or on Bitcoin Cash after the 2017 split.',
+    'Anybody can read the public key. It stays public for every coin that sits on the address and for every coin sent to it later.']],
+  script: ['open', 'Script is on chain', [
+    'For addresses that start with 3, and for bc1q addresses of 62 characters.',
+    'Coins were spent from the address before, so its script and the public keys in it are on chain.',
+    'They stay public for every coin that sits on the address and for every coin sent to it later.']],
+  taproot: ['open', 'Key is public', [
+    'For addresses that start with bc1p (Taproot).',
+    'The public key is part of the address itself. It is public from the moment the address is shown to anybody, with coins on it or without.']],
+  none: ['none', 'Not in the list', [
+    'At the block of the list nobody had spent from the address, or it held no coins at that block. The list only covers addresses that held coins, so the page cannot tell these two apart.',
+    'Read it together with what you know: were there coins on the address on that date?',
+    'The page also cannot see keys that got out off chain, or on a chain it does not read.']],
+};
+
+function explain(which) {
+  ++lastCheck;                                       // a check that is still running must not overwrite this
+  const [kind, title, lines] = EXPLAIN[which];
+  show(kind, 'What \u201c' + title + '\u201d means', ['This is an explanation. It is not an answer about any address.', ...lines]);
+}
+
+async function check() {
+  const field = document.getElementById('addr');
+  const input = field.value.trim();
+  if (!input) return;
+  const mine = ++lastCheck;
+  const address = await readAddress(input);
+  if (mine !== lastCheck) return;
+  if (!address) {
+    const danger = dangerousInput(input);                        // asked only when the text is not an address
+    if (danger) { field.value = ''; show('bad', 'Do not type this', [danger]); return; }
+    show('bad', 'Not a Bitcoin address', ['This does not read as a Bitcoin mainnet address. Check for a typo: the checksum does not match or the form is unknown.']);
+    return;
+  }
+  if (address.type === 'P2TR') {
+    show('open', 'Key is public', ['This is a Taproot address (bc1p…). Its public key is part of the address itself, so the key is public for every coin sent to it. No list is needed for this answer.'], address.text);
+    return;
+  }
+  if (address.type === 'OTHER') {
+    show('none', 'Unknown address type', ['This is a newer address type that this page does not know.'], address.text);
+    return;
+  }
+  show('none', 'Checking…', [], address.text);
+  let found;
+  try {
+    found = await isInList(await fingerprint(address.text));
+  } catch (e) {
+    if (mine !== lastCheck) return;
+    show('bad', 'The list did not load', ['The page could not fetch its piece of the list, or the piece came damaged. No answer was given. If you are offline, download the whole list first and go offline after that.'], address.text);
+    return;
+  }
+  if (mine !== lastCheck) return;
+  const script = address.type === 'P2SH' || address.type === 'P2WSH';
+  if (found && script) {
+    show('open', 'Script is on chain', ['Coins were spent from this address before, so its script and the keys in it are on chain.', 'The list is as of ' + blockLabel() + '.'], address.text);
+  } else if (found) {
+    show('open', 'Key is on chain', ['Coins were spent from this address before, or the same key was shown elsewhere: on the Bitcoin chain, or on Bitcoin Cash after the 2017 split. Its public key is public.', 'The list is as of ' + blockLabel() + '.'], address.text);
+  } else {
+    show('none', 'Not in the list', [
+      'As of ' + blockLabel() + ' nobody had spent from this address, or it held no coins at that block. This page cannot tell these two apart.',
+      script ? 'Keys inside the script of this address are not checked.' : 'For an address that held coins it also means its key was not found elsewhere on the Bitcoin chain or on Bitcoin Cash.',
+      'The page cannot see keys that got out off chain or on another chain.'
+    ], address.text);
+  }
+}
+
+async function downloadWholeList() {
+  const button = document.getElementById('full');
+  const state = document.getElementById('fullstate');
+  button.disabled = true;
+  try {
+    if (!listInfo) await loadListInfo();
+    if (!listInfo) throw new Error('no meta');
+    const answer = await fetch(DATA + 'all.bin', FETCH_OPTIONS);
+    if (!answer.ok) throw new Error('no list');
+    const total = listInfo.count * ENTRY;
+    const reader = answer.body.getReader();
+    const parts = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+      state.textContent = 'Loading: ' + (got / 1e6).toFixed(0) + ' of ' + (total / 1e6).toFixed(0) + ' MB';
+    }
+    const all = new Uint8Array(got);
+    let at = 0;
+    for (const part of parts) { all.set(part, at); at += part.length; }
+    state.textContent = 'Checking the SHA-256 of the list…';
+    if (got !== total || hex(await sha256(all)) !== listInfo.sha256) throw new Error('sha256');
+    wholeList = all;
+    state.textContent = 'The whole list is loaded (' + listInfo.count.toLocaleString('en-US') + ' fingerprints, SHA-256 matches). From now on the page asks the network for nothing. You can turn the network off.';
+  } catch (e) {
+    button.disabled = false;
+    state.textContent = e.message === 'sha256' ? 'The list did not match its SHA-256 and was thrown away. Try again.'
+      : e.message === 'no meta' ? 'The description of the list did not load, so the list cannot be checked. Try again.'
+      : 'The list did not load. Try again.';
+  }
+}
+
+async function loadListInfo() {
+  const onPage = typeof document !== 'undefined';
+  const line = onPage ? document.getElementById('meta') : {};
+  try {
+    const answer = await fetch(DATA + 'meta.json', FETCH_OPTIONS);
+    if (!answer.ok) throw new Error('no meta');
+    const info = await answer.json();
+    if (!Number.isInteger(info.block) || !Number.isInteger(info.count) || !/^[0-9a-f]{64}$/.test(info.sha256) || typeof info.block_time !== 'string' || info.entry_bytes !== ENTRY || !Number.isInteger(info.piece_bytes)) throw new Error('bad meta');
+    listInfo = info;
+    line.textContent = 'As of ' + blockLabel() + ': ' + listInfo.count.toLocaleString('en-US') + ' addresses, ' +
+      (listInfo.count * ENTRY / 1e6).toFixed(0) + ' MB. SHA-256 of the whole list: ' + listInfo.sha256;
+    if (onPage) document.getElementById('full').textContent = 'Download the whole list (' + (listInfo.count * ENTRY / 1e6).toFixed(0) + ' MB)';
+  } catch (e) {
+    line.textContent = 'The description of the list did not load.';
+  }
+}
+
+if (typeof document !== 'undefined') {
+  if (window.top !== window.self) {
+    document.body.textContent = 'This page refuses to run inside another page. Open it in its own tab.';
+  } else if (!window.crypto || !window.crypto.subtle) {
+    show('bad', 'This page needs https', ['The browser gives a page its SHA-256 tool only over https or on the same computer. Open the page over https.']);
+    document.getElementById('go').disabled = true;
+    document.getElementById('full').disabled = true;
+  } else {
+    document.getElementById('go').addEventListener('click', check);
+    document.getElementById('addr').addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
+    document.getElementById('full').addEventListener('click', downloadWholeList);
+    for (const chip of document.querySelectorAll('button[data-explain]')) chip.addEventListener('click', () => explain(chip.dataset.explain));
+    loadListInfo();
+  }
+}
+</script>
+</body>
+</html>
