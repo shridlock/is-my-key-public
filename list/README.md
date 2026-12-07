@@ -1,8 +1,10 @@
 # How the list is built
 
-This folder holds the code that builds the list of the page from a Bitcoin node and a few input sets. These are the files that built the list for block 979,107, apart from comments and one message that `dumpscan` prints.
+This folder holds the code that builds the list of the page from a Bitcoin node and a few input sets. `keylist_build.py` and the three C programs are the files that built the list for block 979,107, apart from comments and one message that `dumpscan` prints.
 
-**What is not here yet.** The input sets, about 20 GB, and the state of the last build are not uploaded. The scripts that made the input sets are not in the repository either. A build does not start without `state/state.json` and the sets in `base/`. Until they are uploaded, you can read the code and build the tools, but nobody can build the same list without me.
+**The input sets.** The input sets and the state after the build for block 979,107, 20.3 GB in all, are files of the release [sets-979107](https://github.com/shridlock/is-my-key-public/releases/tag/sets-979107). With them and a snapshot of your own Bitcoin node, `rebuild_check.py` builds the list for that block again, checks it against the files of the release and prints the SHA-256 of `all.bin`, to set against the published one. The last part of this file says how. A build does not start without `state/state.json` and the sets in `base/`.
+
+**What is not here yet.** The scripts that made the input sets are not in the repository. With what is here the sets themselves cannot be made again from the public datasets.
 
 ## Files
 
@@ -11,6 +13,7 @@ This folder holds the code that builds the list of the page from a Bitcoin node 
 - `addrtab.c` turns the coins into one row per address.
 - `keytool.c` reads blocks and writes down the keys and scripts that their inputs show, and the keys in the scripts of their outputs.
 - `common.h` is shared by the three C files.
+- `rebuild_check.py` builds the list for the block of a release again and checks it against the files of the release.
 
 The step that cuts the list into pieces is `src/build_site.py` of this repository.
 
@@ -97,6 +100,41 @@ What it needs:
 On my machine the last three builds took 317 to 335 seconds each. Writing the snapshot took about two minutes of that, and for about 52 seconds of it the node did not answer other calls.
 
 Two files in `state/` change one build and are removed by it. `allow_change_once` with a number such as `0.10` lifts the 3% limit. `keep_addr_once` keeps the table of addresses, 5.8 GB, in `out/`.
+
+## Building the list for block 979,107 again
+
+`keylist_build.py` always takes the newest block, so it cannot build an older list. `rebuild_check.py` builds the list for the block of a release of sets.
+
+1. Get the files of the release [sets-979107](https://github.com/shridlock/is-my-key-public/releases/tag/sets-979107), join the parts and check all 13 files:
+
+   ```
+   cat everspent_sorted.bin.part* > everspent_sorted.bin
+   cat litecoin_keys.bin.part* > litecoin_keys.bin
+   sha256sum -c SHA256SUMS
+   ```
+
+   The seven files of the first table above go into `base/`, the six of the second into `state/`.
+
+2. Build the tools as above. Put `dumpscan` and `addrtab` into `bin/`. Put `keylist_build.py`, `rebuild_check.py` and, from `src/` of this repository, `build_site.py` and `index.src.html` into `src/`.
+
+3. Take a snapshot of the coin set of your node at block 979,107 and turn it into the table of addresses. Run these in the folder that holds `base/`, `state/`, `bin/` and `src/`:
+
+   ```
+   mkdir -p work
+   bitcoin-cli -rpcclienttimeout=0 -named dumptxoutset /path/utxo.dat rollback=979107
+   bin/dumpscan /path/utxo.dat work/scan 979107
+   bin/addrtab work/scan/hashrec.bin work/addrtmp work/addr main 453507 100000
+   ```
+
+   The first command rolls the node back to that block, writes the file and brings the node back to the tip. The node does no other work meanwhile, and the further the tip is from the block, the longer it takes. A pruned node must still have every block from 979,107 on. The `rollback` option is in recent versions of Bitcoin Core. Mine is 31.1. The command prints `txoutset_hash`. For block 979,107 my node gave `cd9ddce7679a2fbc60636292f837555c1d31d927f05bb303dd0b8435d886f94b`.
+
+4. Run the check in the same folder, with the hash that your node printed:
+
+   ```
+   KEYLIST_ROOT=$PWD python3 src/rebuild_check.py --txoutset-hash HASH
+   ```
+
+It prints one line for each check and `THE SAME LIST` at the end if all of them passed: the snapshot is of that block and every coin of it was read, the set hash computed again from the file is the one the node gave, the addresses with coins are those of `state/prev_addr_keys.bin`, the list is `state/prev_list_keys.bin`, and `all.bin` has the count and the SHA-256 of `state/state.json`. The script compares with the files of the release only. The published list is tied to it by that SHA-256: for block 979,107 it is `fa21190942ed0f88997dd49ddaa1f8db4b6c261ad92ddf774655e7e693b6b8c2`, the one in the table of the README of [the list](https://github.com/shridlock/is-my-key-public-data/tree/gh-pages) and in its `meta.json`.
 
 ## Licence
 

@@ -106,10 +106,10 @@ In the folder `offline_check/`, `bash tests/run_all.sh INDEX.html WORK_DIR` down
 - `src/index.src.html` is the page as written.
 - `src/build_site.py` cuts the list into pieces, and puts the hashes of the script and the style into the page.
 - `src/test_page.js` runs the script of the built page outside a browser: `node src/test_page.js PAGE_DIR`.
-- `list/` builds the list from its input sets and a Bitcoin node: `keylist_build.py`, `keytool.c`, `dumpscan.c`, `addrtab.c`, `common.h` and its own `README.md`. The scripts that made the input sets are not in the repository yet.
+- `list/` builds the list from its input sets and a Bitcoin node: `keylist_build.py`, `keytool.c`, `dumpscan.c`, `addrtab.c`, `common.h`, `rebuild_check.py` and its own `README.md`. The scripts that made the input sets are not in the repository yet.
 - `offline_check/offline_check.py` checks addresses offline against the downloaded list. `offline_check/tests/` holds its tests.
 
-The input sets of the list, about 20 GB, and the state of the last build are not uploaded yet. Until they are, nobody can build the same list without me.
+The input sets of the list and the state after the build for block 979,107, 20.3 GB, are files of the release [sets-979107](https://github.com/shridlock/is-my-key-public/releases/tag/sets-979107). `list/README.md` says how to build that list again from them and your own Bitcoin node.
 
 ## Licence
 
