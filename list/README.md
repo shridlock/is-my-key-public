@@ -136,6 +136,10 @@ Two files in `state/` change one build and are removed by it. `allow_change_once
 
 It prints one line for each check and `THE SAME LIST` at the end if all of them passed: the snapshot is of that block and every coin of it was read, the set hash computed again from the file is the one the node gave, the addresses with coins are those of `state/prev_addr_keys.bin`, the list is `state/prev_list_keys.bin`, and `all.bin` has the count and the SHA-256 of `state/state.json`. The script compares with the files of the release only. The published list is tied to it by that SHA-256: for block 979,107 it is `fa21190942ed0f88997dd49ddaa1f8db4b6c261ad92ddf774655e7e693b6b8c2`, the one in the table of the README of [the list](https://github.com/shridlock/is-my-key-public-data/tree/gh-pages) and in its `meta.json`.
 
+I ran these four steps on 7 December 2026 in an empty folder, with the code of this repository at commit `61dc8a8`, the files of the release and my own node. The check printed `THE SAME LIST`. `all.bin`, `meta.json` and all 4,096 pieces were the same, byte for byte, as the published ones. The tip was 59 blocks above the block, and the `dumptxoutset` call took 146 seconds. After it my node's mempool held about a third fewer transactions than before.
+
+What this check does not show. It takes the sets as they are: it does not show that the public dataset names every spend, or that the other chains were read right. And `prev_btc.bin`, as it is after a build, already holds every address that the build listed for a reason on the Bitcoin chain, so it cannot disagree with the list. Without that file the other sets give 9,062,372 of the 9,064,840 addresses. The other 2,468 are in the list only because earlier lists held them. They come from the first list, made by hand, whose scripts are not here.
+
 ## Licence
 
 MIT, as the rest of this repository. No warranty.
