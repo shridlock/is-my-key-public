@@ -1,0 +1,47 @@
+== 1. download, with the network
+Downloading the list for block 979,107 (2026-12-07): 9,064,840 addresses, 54 MB.
+SHA-256 of all.bin: fa21190942ed0f88997dd49ddaa1f8db4b6c261ad92ddf774655e7e693b6b8c2
+It matches meta.json. Compare it with the table in the README of the list:
+https://github.com/shridlock/is-my-key-public-data/tree/gh-pages
+Now turn the network off. Check from this same folder, or give it with --list DIR: python3 offline_check.py ADDRESS
+block 979107, count 9064840, size 54389040 bytes, size = count x 6: True
+sha256sum fa21190942ed0f88997dd49ddaa1f8db4b6c261ad92ddf774655e7e693b6b8c2
+meta.json fa21190942ed0f88997dd49ddaa1f8db4b6c261ad92ddf774655e7e693b6b8c2
+printed   fa21190942ed0f88997dd49ddaa1f8db4b6c261ad92ddf774655e7e693b6b8c2
+all equal: True
+files in the folder: ['all.bin', 'meta.json']
+== 2. everything else, with no network
+inputs: 34725 | kinds of input: 45 | real addresses given: 0
+-- 1. real addresses given with --real: answer of the page and of the script against the expected answer
+   (skipped: no --old and --real)
+   0 checks, 0 failed
+-- 2. addresses made by separate encoders: the script reads the kind they were made as
+   5600 checks, 0 failed
+-- 3. page against script, live list, page with the whole list
+   node: The whole list is loaded (9,064,840 fingerprints, SHA-256 matches). From now on the page asks the network for nothing. You can turn the network off. | whole: 34725 inputs, fetches during the checks: 0
+   answers of the page: {"(empty, no answer)": 10, "Do not type this": 7516, "Key is on chain": 4, "Key is public": 2211, "Not a Bitcoin address": 20151, "Not in the list": 4033, "Unknown address type": 800}
+   69442 checks, 0 failed
+-- 4. command line, every input that is an address, as one file, live_list
+   7048 addresses, stderr: The list: block 979,107 (2026-12-07), 9,064,840 addresses, SHA-256 of all.bin fa21190942ed0f88997dd49ddaa1f8db4b6c261ad92ddf774655e7e693b6b8c2
+   7049 checks, 0 failed
+-- 4b. command line, inputs that are not addresses, one run each through standard input
+   440 inputs: 216 secrets, 224 not addresses, 66 of them long with emoji
+   875 checks, 0 failed
+-- 4c. command line: several inputs, seed words over many arguments or lines, the parsing of arguments, ASCII output
+   21 checks, 0 failed
+-- 5. the list: damaged, forged or cut files are refused when downloading and when checking, and a download is all or nothing
+   23 checks, 0 failed
+-- 6. download over HTTP from a server on this computer: a good list, a redirect, a cut reply, a broken reply
+   redirect: meta.json did not load: HTTP Error 302: Found
+   4 checks, 0 failed
+-- 7. the network: a check does not load network code; in a sandbox with no network the check works and --download fails
+   modules for the network loaded by a check: NET []
+   network devices in the sandbox: ['lo']
+   positive control, --download here says: meta.json did not load: <urlopen error [Errno -3] Temporary failure in name resolution>
+   strace: a check of 50 addresses on the live list made 0 network system calls, exit 0
+   strace, positive control: --download made 24 network system calls, the first: 1740311 socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK, 0) = 3
+   5 checks, 0 failed
+-- 8. the chains in meta.json: the line is shown only when the whole field has the shape the page wants, and as the page shows it
+   16 forms of the field, each against the page on 14 inputs (no address with "Script is on chain" among them without --real)
+   275 checks, 0 failed
+ALL 83294 CHECKS PASSED
