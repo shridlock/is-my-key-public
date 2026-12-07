@@ -4,7 +4,7 @@ This folder holds the code that builds the list of the page from a Bitcoin node 
 
 **The input sets.** The input sets and the state after the build for block 979,107, 20.3 GB in all, are files of the release [sets-979107](https://github.com/shridlock/is-my-key-public/releases/tag/sets-979107). With them and a snapshot of your own Bitcoin node, `rebuild_check.py` builds the list for that block again, checks it against the files of the release and prints the SHA-256 of `all.bin`, to set against the published one. The last part of this file says how. A build does not start without `state/state.json` and the sets in `base/`.
 
-**What is not here yet.** The scripts that made the input sets are not in the repository. With what is here the sets themselves cannot be made again from the public datasets.
+**How the sets were made.** `sets/` holds the scripts that merged the six sets of `base/` and read Bitcoin Cash from my node, with their own `README.md`. It says in words what was exported from the public datasets. The scripts that took those exports, the files in between and the scripts of the first list, from which the files of `state/` started, are not in the repository.
 
 ## Files
 
@@ -14,6 +14,7 @@ This folder holds the code that builds the list of the page from a Bitcoin node 
 - `keytool.c` reads blocks and writes down the keys and scripts that their inputs show, and the keys in the scripts of their outputs.
 - `common.h` is shared by the three C files.
 - `rebuild_check.py` builds the list for the block of a release again and checks it against the files of the release.
+- `sets/` holds the scripts that merged the input sets and read Bitcoin Cash from my node.
 
 The step that cuts the list into pieces is `src/build_site.py` of this repository.
 
