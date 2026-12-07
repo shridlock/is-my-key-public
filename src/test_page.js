@@ -13,7 +13,7 @@ let served = null;                                   // when set, the fake netwo
 const ctx = { crypto: globalThis.crypto, TextEncoder, BigInt, Uint8Array, Array, Number, Math, console,
   fetch: async (url) => { const p = path.join(site, url); if (!fs.existsSync(p)) return { ok: false }; const b = served || fs.readFileSync(p); return { ok: true, arrayBuffer: async () => toBuf(b), json: async () => JSON.parse(b.toString()) }; } };
 vm.createContext(ctx);
-vm.runInContext(script + '\nthis.T = { readAddress, fingerprint, pieceName, contains, isInList, dangerousInput, readPiece, loadListInfo, EXPLAIN, ENTRY };', ctx);
+vm.runInContext(script + '\nthis.T = { readAddress, fingerprint, pieceName, contains, isInList, dangerousInput, readPiece, loadListInfo, chainsLine, EXPLAIN, ENTRY };', ctx);
 const T = ctx.T;
 let bad = 0, n = 0;
 const ok = (cond, what) => { n++; if (!cond) { bad++; console.log('FAIL', what); } };
@@ -21,6 +21,16 @@ const throws = async (f, what) => { let t = false; try { await f(); } catch (e) 
 const fpRef = a => nodeCrypto.createHash('sha256').update(a, 'utf8').digest().subarray(0, E);
 (async () => {
   await T.loadListInfo();                           // the page reads meta.json before it reads any piece
+  // 0. the other chains: shown only when every line of the description has the exact shape
+  const withChains = c => Buffer.from(JSON.stringify(Object.assign({}, meta, { chains: c })));
+  const line = async c => { served = withChains(c); await T.loadListInfo(); served = null; const r = T.chainsLine(); return r; };
+  ok(await line(['Bitcoin Cash to block 980,570 (2026-12-06)', 'Litecoin to 2026-06-21']) === 'Other chains read for this list: Bitcoin Cash to block 980,570 (2026-12-06), Litecoin to 2026-06-21.', 'chains line');
+  for (const [c, what] of [[undefined, 'no field'], [[], 'empty'], ['Bitcoin Cash to 2026-06-21', 'not a list'], [['Bitcoin Cash to block 980570 (2026-12-06)'], 'no thousands mark'],
+      [['Monero to 2026-06-21'], 'a name outside the set'], [['Litecoin to 2026-06-21', 'Litecoin to 2026-06-22'], 'one chain twice'], [['Litecoin to 2026-06-21<b>'], 'markup'],
+      [['Litecoin to 2026-06-21\nsee example.org'], 'a second line'], [[' Litecoin to 2026-06-21'], 'a space in front'], [Array(13).fill('Dash to 2023-05-29'), 'too many'], [[42], 'not text']])
+    ok(await line(c) === null, 'chains refused: ' + what);
+  await T.loadListInfo();                           // back to the description as built
+  ok(meta.chains ? T.chainsLine() !== null : T.chainsLine() === null, 'chains of the built list');
   // 1. address forms
   const good = [
     ['1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa', 'P2PKH'], ['3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy', 'P2SH'],

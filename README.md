@@ -70,3 +70,4 @@ MIT. No warranty. The page states facts from the public chain. It is not advice.
 | 2026-12-06 | 978,760 | 9,062,346 | `94407cf1622fbbc76f2bec193358d5330f328f26eae889a1dae65cc88bb4b480` | `8d04ef4250d8a2f6432a8fbe8dcf89f3ef52efe5449456d5ac6f683ea0e89262` |
 | 2026-12-06, second build | 978,760 | 9,062,346 | `94407cf1622fbbc76f2bec193358d5330f328f26eae889a1dae65cc88bb4b480` | `8cc2ae74c99d8cac609e7e44bbcf07eba02bfc56dd1df79ecbff129ae87db81b` |
 | 2026-12-06, list with 4 more addresses | 978,760 | 9,062,350 | `b41555e65388924ec690ca9f7a9d2dfdfb06e83ace5caae0ced20c1a9385b1f3` | `8cc2ae74c99d8cac609e7e44bbcf07eba02bfc56dd1df79ecbff129ae87db81b` |
+| 2026-12-07, other chains named by the list | 979,107 | 9,064,840 | `fa21190942ed0f88997dd49ddaa1f8db4b6c261ad92ddf774655e7e693b6b8c2` | `87cdbbd3481f36928f4bd438494e7c1e45491cfab1f4c4bc515b7d49929da4d5` |

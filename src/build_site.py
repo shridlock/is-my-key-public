@@ -11,7 +11,7 @@ Writes into the list folder:
                           a piece is a body and 32 bytes of SHA-256 of the body. the body is 4 bytes of count,
                           4 bytes of the block, the fingerprints and zeros. in the file the body is mixed (XOR)
                           with a fixed public stream so that the host cannot compress it
-  meta.json               block, block time, count, SHA-256 of all.bin, piece size
+  meta.json               block, block time, count, SHA-256 of all.bin, piece size, and the other chains read for the list
 Writes into the page folder:
   index.html              the page, with the hashes of its own script and style in its first lines"""
 import argparse, base64, hashlib, json, os, re, struct
@@ -23,6 +23,7 @@ ap.add_argument("keys"); ap.add_argument("--page-dir", required=True); ap.add_ar
 ap.add_argument("--data-url", required=True, help="where the list is, as seen from the page, with a slash at the end; empty for the same folder")
 ap.add_argument("--block", type=int, required=True); ap.add_argument("--block-time", required=True); ap.add_argument("--repo", required=True)
 ap.add_argument("--connect-src", default="'self'", help="what the page may fetch from: 'self' or the address of the list folder")
+ap.add_argument("--chains", default="", help='the other chains read for the list, as JSON: ["Bitcoin Cash to block 980,570 (2026-12-06)", "Litecoin to 2026-06-21"]')
 ap.add_argument("--template", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.src.html"))
 a = ap.parse_args()
 
@@ -58,6 +59,11 @@ meta = {"block": a.block, "block_time": a.block_time, "count": int(len(keys)), "
         "entry_bytes": ENTRY, "pieces": 4096, "piece_bytes": piece_bytes,
         "fingerprint": "first 6 bytes of SHA-256 of the address text",
         "piece_format": "body mixed (XOR) with SHA-256('mask NAME I') blocks, then 32 bytes SHA-256 of the body; body = 4 bytes count, 4 bytes block (big-endian), fingerprints, zeros"}
+CHAIN_LINE = re.compile(r"^(Bitcoin Cash|Bitcoin SV|eCash|Bitcoin Gold|Bitcoin Diamond|Litecoin|Dogecoin|Dash|Zcash|Stacks) to (block [0-9]{1,3}(,[0-9]{3})* \([0-9]{4}-[0-9]{2}-[0-9]{2}\)|[0-9]{4}-[0-9]{2}-[0-9]{2})$")          # the page and the publishing job accept only lines of this shape
+if a.chains:
+    chains = json.loads(a.chains); names = [c.split(" to ")[0] for c in chains]
+    assert isinstance(chains, list) and 1 <= len(chains) <= 12 and all(isinstance(c, str) and CHAIN_LINE.match(c) for c in chains) and len(set(names)) == len(names), "a line of --chains has another shape"
+    meta["chains"] = chains
 with open(os.path.join(a.data_dir, "meta.json"), "w") as f: json.dump(meta, f, indent=1); f.write("\n")
 open(os.path.join(a.data_dir, ".nojekyll"), "w").close()
 
