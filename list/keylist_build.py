@@ -14,6 +14,11 @@ One run:
               state/prev_btc.bin          every address an earlier list held for a reason on the Bitcoin chain
               state/node_named.bin        addresses named by inputs of their own kind in blocks this node read
               state/node_shown.bin        keys shown another way: in an input of another kind, or in an output script
+            and addresses with coins that have another address form which an input names, in the dataset or in the blocks of this node
+            (other_forms): P2PKH, P2WPKH and P2SH-P2WPKH of one key hash; a P2WSH address whose script was spent behind a P2SH
+            address, plain or P2SH-P2WSH. The hash of a P2SH address does not give its other forms, so this is found from one side only.
+            The nested forms (P2SH-P2WPKH, P2SH-P2WSH) are taken from the dataset alone: in a block a real nested spend shows the key
+            or the script itself, and a push of 00 14 <hash> in some other input shows nothing
   site      src/build_site.py cuts the list into pieces
   checks    the new list against the previous one: nothing that still holds coins may leave it, and every address that
             held coins before and is new in the list must be explained by the blocks in between
@@ -42,6 +47,8 @@ NEED_GIB = 20             # what one run takes at its peak (about 16), with room
 OVERLAP = 6               # blocks read again below the last run
 MAX_CHANGE = 0.03         # the count of the list and of all addresses may move this much between two runs;
                           # a file state/allow_change_once with a number (0.10) lifts it for one run and is removed after it
+RULES = 2                 # 2: another address form of the same key hash or script counts (other_forms). What a new rule adds needs no
+RULES_MAX_NEW = 20000     # block to explain it in the first build that has it, up to this many addresses (block 979,107: 7,869)
 CANARY = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"   # the address of the first block: its key is in the block itself, it must stay listed
 U8 = "<u8"
 AREC = np.dtype([("cat", "u1"), ("pad", "V7"), ("h", "V32"), ("key8", U8), ("sats", U8), ("sats_cb", U8), ("sats_t1", U8), ("sats_t2", U8),
@@ -78,6 +85,12 @@ def run(cmd, **kw):
     return r.stdout
 def sha256d(b): return hashlib.sha256(hashlib.sha256(b).digest()).digest()
 def key8(text): return np.frombuffer(hashlib.sha256(text.encode()).digest()[:8], dtype=U8)[0]
+B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+def p2sh_key8(h20):
+    """the fingerprint of the P2SH address of a 20-byte script hash"""
+    raw = b"\x05" + h20; raw += sha256d(raw)[:4]; v = int.from_bytes(raw, "big"); s = ""
+    while v: v, r = divmod(v, 58); s = B58[r] + s
+    return key8(s)
 
 # ---- the node
 def rpc(method, params=(), timeout=120):
@@ -198,14 +211,43 @@ def vis_keys(path):
     if r.returncode or len(r.stdout) != 16 * len(v): raise Stop("keytool h160 failed")
     return np.unique(np.frombuffer(r.stdout, dtype=U8))
 
+def other_forms(cat, K, hh):
+    """For each address with coins, the fingerprints of the other address forms of the same key hash or the same script (0 where none):
+      a P2PKH or P2WPKH address: the other of the two, and the P2SH-P2WPKH address of the same 20-byte key hash;
+      a P2WSH address: the P2SH address of the same script, plain and as P2SH-P2WSH.
+    A spend from one form shows the key or the script of the others. cat, K: kind and fingerprint of each address; hh: its 32 bytes of hash."""
+    of1 = np.zeros(len(K), U8); of2 = np.zeros(len(K), U8)
+    ik = np.where((cat == 5) | (cat == 7))[0]
+    r = subprocess.run([os.path.join(BIN, "keytool"), "h160x"], input=np.ascontiguousarray(hh[ik, :20]).tobytes(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if r.returncode or len(r.stdout) != 24 * len(ik): raise Stop("keytool h160x failed")
+    t = np.frombuffer(r.stdout, dtype=U8).reshape(-1, 3); pk = cat[ik] == 5
+    if not np.array_equal(np.where(pk, t[:, 0], t[:, 1]), K[ik]): raise Stop("keytool h160x does not give the fingerprints of the table of addresses")
+    of1[ik] = np.where(pk, t[:, 1], t[:, 0]); of2[ik] = t[:, 2]
+    for i in np.where(cat == 6)[0][:1000]:
+        if p2sh_key8(hh[i, :20].tobytes()) != K[i]: raise Stop("a P2SH fingerprint made here is not the one of the table of addresses")
+    rmd = lambda b: hashlib.new("ripemd160", b).digest()
+    for i in np.where(cat == 8)[0]:
+        p = hh[i].tobytes(); of1[i] = p2sh_key8(rmd(p)); of2[i] = p2sh_key8(rmd(hashlib.sha256(b"\x00\x20" + p).digest()))
+    return of1, of2
+
+def other_form_named(cat, K, hh, named):
+    """True where another address form of the address is named by an input: in the dataset, or for the first form in the blocks of this node (named)."""
+    of1, of2 = other_forms(cat, K, hh); n = len(K)
+    q = np.concatenate([of1, of2]); j = np.argsort(q); r = np.zeros(len(q), bool)
+    r[j] = isin_file(q[j], os.path.join(BASE, "everspent_sorted.bin")); del j
+    r[:n] |= isin(of1, named)       # the nested forms (of2) count only from the dataset: keytool takes the last push of any push-only scriptSig
+    r &= q != 0                     # for a P2SH script, so a block can name 00 14 <hash> with no key; a real nested spend shows the key or script itself
+    return r[:n] | r[n:], of1, of2
+
 def make_list(d, bl, st):
     step("list")
     A = np.memmap(os.path.join(WORK, "addr", "addr.bin"), dtype=AREC, mode="r"); n = len(A)
-    cat = np.empty(n, "u1"); K = np.empty(n, U8); sats = np.empty(n, U8)
+    cat = np.empty(n, "u1"); K = np.empty(n, U8); sats = np.empty(n, U8); hh = np.empty((n, 32), "u1")
     for s in range(0, n, 4_000_000):
         b = A[s:s + 4_000_000]; cat[s:s + len(b)] = b["cat"]; K[s:s + len(b)] = b["key8"]; sats[s:s + len(b)] = b["sats"]
+        hh[s:s + len(b)] = np.frombuffer(b["h"].tobytes(), "u1").reshape(-1, 32)
     del A
-    o = np.argsort(K, kind="stable"); K, cat, sats = K[o], cat[o], sats[o]; del o
+    o = np.argsort(K, kind="stable"); K, cat, sats, hh = K[o], cat[o], sats[o], hh[o]; del o
     if n > 1 and (K[1:] == K[:-1]).any(): log("note: %d addresses share a fingerprint of 8 bytes with another" % int((K[1:] == K[:-1]).sum()))
     R = np.fromfile(bl["file"], dtype=RREC)
     run1 = np.unique(R["k"][R["cls"] == 1]); run2 = np.unique(R["k"][R["cls"] == 2]); del R
@@ -217,7 +259,8 @@ def make_list(d, bl, st):
         % (len(run1), len(run2), len(visr), len(named), len(named) * 8 / 1e6, len(shown), len(shown) * 8 / 1e6, len(prev_btc), len(chains)))
     f_e = isin_file(K, os.path.join(BASE, "everspent_sorted.bin"))
     f_n1 = isin(K, named); f_n2 = isin(K, shown); f_p = isin(K, prev_btc); keyaddr = (cat == 5) | (cat == 7)
-    btc = f_e | f_n1 | f_n2 | f_p; f_b = np.zeros(n, bool); by_chain = {}
+    f_o, of1, of2 = other_form_named(cat, K, hh, named); del hh
+    btc0 = f_e | f_n1 | f_n2 | f_p; btc = btc0 | f_o; f_b = np.zeros(n, bool); by_chain = {}
     for c in chains:                                     # only addresses of a key: a script on another chain does not show the keys behind a Bitcoin script address
         f = isin(K, load(os.path.join(BASE, c["file"]))) & keyaddr; name = (c.get("line") or c["file"]).split(" to ")[0]
         by_chain[name] = {"fingerprints": int(os.path.getsize(os.path.join(BASE, c["file"])) // 8), "addresses": [int(f.sum()), round(float(sats[f].sum()) / 1e8, 2)],
@@ -228,14 +271,19 @@ def make_list(d, bl, st):
     rep = {"block": d["base_height"], "block_hash": d["base_hash"], "block_time": d["block_time"], "addresses": int(n), "addresses_btc": B(np.ones(n, bool)),
            "in_list": [int(inlist.sum()), B(inlist)], "not_in_list": [int((~inlist).sum()), B(~inlist)],
            "by_reason": {"dataset_named": [int(f_e.sum()), B(f_e)], "node_named": [int(f_n1.sum()), B(f_n1)], "node_shown": [int(f_n2.sum()), B(f_n2)],
-                         "earlier_lists": [int(f_p.sum()), B(f_p)], "other_chains": [int(f_b.sum()), B(f_b)],
+                         "earlier_lists": [int(f_p.sum()), B(f_p)], "other_form": [int(f_o.sum()), B(f_o)], "other_form_only": [int((f_o & ~btc0).sum()), B(f_o & ~btc0)],
+                         "other_chains": [int(f_b.sum()), B(f_b)],
                          "other_chains_only": [int((f_b & ~btc).sum()), B(f_b & ~btc)], "by_chain": by_chain, "node_only": [int(((f_n1 | f_n2) & ~f_e & ~f_p).sum()), B((f_n1 | f_n2) & ~f_e & ~f_p)]},
            "by_kind": {nm: {"addresses": int((cat == c).sum()), "in_list": [int((inlist & (cat == c)).sum()), B(inlist & (cat == c))]} for c, nm in CATS.items()}}
     # ---- the new list against the previous one
     pa = load(os.path.join(STATE, "prev_addr_keys.bin")); pl = load(os.path.join(STATE, "prev_list_keys.bin")); L = K[inlist]
     left = pl[~isin(pl, L)]; left_holding = int(isin(left, K).sum())
     add_m = inlist & ~isin(K, pl); held = add_m & isin(K, pa)
-    explained = isin(K, run1) | isin(K, run2) | isin(K, visr)
+    explained = isin(K, run1) | isin(K, run2) | isin(K, visr) | (f_o & isin(of1, run1))     # the last: its other form was spent from in these blocks
+    if st.get("rules", 1) < RULES or st.get("rules_run") != st.get("runs"):       # the rule is new, or a build without it ran in between
+        nn = int((f_o & ~btc0 & ~f_b & add_m).sum())
+        if nn > RULES_MAX_NEW: raise Stop("the rule of the other address forms adds %d addresses at once, more than %d" % (nn, RULES_MAX_NEW))
+        explained |= f_o; log("the rule of the other address forms is new in this build; the %d addresses it adds are taken as explained in this run" % nn)
     sig = [[c["file"], os.path.getsize(os.path.join(BASE, c["file"]))] for c in chains]
     if sig != st.get("chains_sig"):       # the sets of other chains were replaced by hand since the last build: what they add needs no block to explain it, this once
         explained |= f_b & ~btc; log("the sets of other chains changed since the last build; what they add is taken as explained in this run")
@@ -290,7 +338,7 @@ def commit(rep, ns, d, bl, st):
     cur = os.path.join(OUT, "current"); old = os.path.join(OUT, "old"); shutil.rmtree(old, ignore_errors=True)
     if os.path.exists(cur): os.rename(cur, old)
     os.rename(os.path.join(OUT, "new"), cur); shutil.rmtree(old, ignore_errors=True)
-    st.update({"last_height": d["base_height"], "last_hash": d["base_hash"], "runs": st.get("runs", 0) + 1, "chains_sig": rep.get("chains_sig"),
+    st.update({"last_height": d["base_height"], "last_hash": d["base_hash"], "runs": st.get("runs", 0) + 1, "rules": RULES, "rules_run": st.get("runs", 0) + 1, "chains_sig": rep.get("chains_sig"),
                "release": {"block": rep["block"], "block_time": rep["block_time"], "count": rep["meta"]["count"], "addresses": rep["addresses"], "sha256": rep["meta"]["sha256"],
                            "built": now(), "pushed": None}})
     jsave(os.path.join(STATE, "state.json"), st)

@@ -6,10 +6,13 @@
  *                       stdout: records of 13 bytes: class (1) | key8 (8) | height (u32)
  *       class 1: the address is named by an input of its own kind
  *                (public key in scriptSig -> P2PKH, public key in witness -> P2WPKH,
- *                 last push of a push-only scriptSig -> P2SH, last witness item -> P2WSH)
+ *                 last push of a push-only scriptSig -> P2SH, last witness item -> P2WSH;
+ *                 a last push that is a witness program, 0x00 0x14 <20> or 0x00 0x20 <32>, counts only when
+ *                 the same input has a witness: the push alone shows neither a key nor a script)
  *       class 2: the key is shown another way: any public key in any input or in an output script,
  *                written as its P2PKH and its P2WPKH address
  *   keytool h160        stdin: 20-byte hashes of public keys; stdout: 16 bytes each: key8 of P2PKH | key8 of P2WPKH
+ *   keytool h160x       the same input; stdout: 24 bytes each: key8 of P2PKH | key8 of P2WPKH | key8 of P2SH-P2WPKH
  *   keytool check-addr  stdin: addr.bin of addrtab (112-byte records); recomputes key8 of every record, prints mismatches
  *
  * key8 = the first 8 bytes of SHA-256 of the address text.
@@ -92,7 +95,8 @@ static void interior_keys(const uint8_t *s, size_t n, uint8_t aux, uint32_t ht) 
     size_t i = 0; uint8_t op; const uint8_t *d; size_t dl;
     while (getop(s, n, &i, &op, &d, &dl)) if (valid_pk(d, dl)) cand_h160(d, dl, (uint8_t)(aux | 8 | 1), ht);
 }
-static void do_scriptsig(const uint8_t *s, size_t n, uint32_t ht) {
+/* wit: the input has a witness stack of at least one item */
+static void do_scriptsig(const uint8_t *s, size_t n, int wit, uint32_t ht) {
     size_t i = 0; uint8_t op; const uint8_t *d, *last = NULL; size_t dl, lastl = 0; int pushonly = 1;
     while (i < n) {
         if (!getop(s, n, &i, &op, &d, &dl)) { pushonly = 0; break; }
@@ -104,6 +108,8 @@ static void do_scriptsig(const uint8_t *s, size_t n, uint32_t ht) {
         uint8_t sub = 48;
         if (lastl == 22 && last[0] == 0 && last[1] == 0x14) sub = 16;
         else if (lastl == 34 && last[0] == 0 && last[1] == 0x20) sub = 32;
+        /* a witness program shows nothing by itself; a real P2SH-P2WPKH or P2SH-P2WSH spend always has a witness at this input */
+        if (sub != 48 && !wit) return;
         cand_h160(last, lastl, (uint8_t)(2 | sub), ht);
         if (sub == 48) interior_keys(last, lastl, 2, ht);
     }
@@ -126,7 +132,17 @@ static int cs(const uint8_t **p, const uint8_t *e, uint64_t *v) {
     uint64_t x = 0; memcpy(&x, *p, L); *p += L; *v = x; return 1;
 }
 #define MAXIN 200000
-static const uint8_t *SS[MAXIN]; static size_t SSL[MAXIN];
+static const uint8_t *SS[MAXIN]; static size_t SSL[MAXIN]; static uint8_t WIT[MAXIN];
+/* WIT[i] = 1: input i has a witness stack of at least one item. The stacks start at p; this pass runs ahead of the scriptSigs,
+ * so the records keep their order, and the stacks are read again below. */
+static void witness_flags(const uint8_t *p, const uint8_t *e, uint64_t nin) {
+    memset(WIT, 0, nin);
+    for (uint64_t i = 0; i < nin; i++) {
+        uint64_t ni, il; if (!cs(&p, e, &ni)) return;
+        WIT[i] = ni > 0;
+        for (uint64_t k = 0; k < ni; k++) { if (!cs(&p, e, &il) || (uint64_t)(e - p) < il) return; p += il; }
+    }
+}
 /* 1 = the block was read to its last byte */
 static int parse_block(const uint8_t *b, size_t n, uint32_t ht) {
     const uint8_t *p = b + 80, *e = b + n; uint64_t ntx;
@@ -153,7 +169,8 @@ static int parse_block(const uint8_t *b, size_t n, uint32_t ht) {
             p += sl;
         }
         N_TX++;
-        if (t > 0) for (uint64_t i = 0; i < nin; i++) { do_scriptsig(SS[i], SSL[i], ht); N_IN++; }
+        if (t > 0 && sw) witness_flags(p, e, nin);
+        if (t > 0) for (uint64_t i = 0; i < nin; i++) { do_scriptsig(SS[i], SSL[i], sw && WIT[i], ht); N_IN++; }
         if (sw) {
             for (uint64_t i = 0; i < nin; i++) {
                 uint64_t ni; if (!cs(&p, e, &ni)) return 0;
@@ -177,11 +194,19 @@ static int parse_block(const uint8_t *b, size_t n, uint32_t ht) {
 static size_t rdall(void *buf, size_t n) { size_t got = 0; while (got < n) { size_t r = fread((uint8_t *)buf + got, 1, n - got, stdin); if (!r) break; got += r; } return got; }
 
 int main(int argc, char **argv) {
-    if (argc < 2) { fprintf(stderr, "usage: keytool blocks|h160|check-addr\n"); return 1; }
+    if (argc < 2) { fprintf(stderr, "usage: keytool blocks|h160|h160x|check-addr\n"); return 1; }
     static char ib[1 << 22], ob[1 << 22]; setvbuf(stdin, ib, _IOFBF, sizeof ib); setvbuf(stdout, ob, _IOFBF, sizeof ob);
     if (!strcmp(argv[1], "h160")) {
         uint8_t h[20], o[16]; uint64_t n = 0;
         while (rdall(h, 20) == 20) { key8_of(A_PKH, h, o); key8_of(A_WPKH, h, o + 8); fwrite(o, 1, 16, stdout); n++; }
+        fflush(stdout); fprintf(stderr, "DONE hashes=%llu\n", (unsigned long long)n); return ferror(stdout) ? 2 : 0;
+    }
+    if (!strcmp(argv[1], "h160x")) {            /* the third form: the P2SH address of the script 0x00 0x14 <hash> */
+        uint8_t h[20], o[24], rs[22] = {0x00, 0x14}, sh[20]; uint64_t n = 0;
+        while (rdall(h, 20) == 20) {
+            key8_of(A_PKH, h, o); key8_of(A_WPKH, h, o + 8); memcpy(rs + 2, h, 20); hash160(rs, 22, sh); key8_of(A_SH, sh, o + 16);
+            fwrite(o, 1, 24, stdout); n++;
+        }
         fflush(stdout); fprintf(stderr, "DONE hashes=%llu\n", (unsigned long long)n); return ferror(stdout) ? 2 : 0;
     }
     if (!strcmp(argv[1], "check-addr")) {

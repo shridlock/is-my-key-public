@@ -7,7 +7,7 @@ of sets: the files of base/ and state/ as they were after the build of that bloc
 keylist_build.py expects (KEYLIST_ROOT):
 
   base/, state/      the files of the release
-  bin/               dumpscan and addrtab, built from this folder
+  bin/               dumpscan, addrtab and keytool, built from this folder
   src/               this file, keylist_build.py, build_site.py, index.src.html
   work/scan/, work/addr/   the coin set of your node at that block, as dumpscan and addrtab write it:
 
@@ -29,13 +29,17 @@ What is checked, one line each:
 The built list is left in out/rebuild/list/. Everything is compared with the files of the release. Set the SHA-256 of all.bin
 against the table in the README of the published list yourself.
 
+A release whose state/state.json has "rules": 2 and the same number in "rules_run" and "runs" was built with the rule of
+the other address forms (other_forms in keylist_build.py), and this script applies it too. The list of block 979,107 was
+built before that rule.
+
 Why the sets after a build give the list of that build: node_named.bin and node_shown.bin after the build are the
 sets the build used. prev_btc.bin after the build is the one before it plus addresses that the build put into the
 list for a reason on the Bitcoin chain, so it adds nothing."""
 import argparse, hashlib, json, os, subprocess, sys
 import numpy as np
 import keylist_build as kb
-from keylist_build import U8, AREC, BASE, STATE, WORK, OUT, SRC, isin, isin_file, load, jload
+from keylist_build import U8, AREC, BASE, STATE, WORK, OUT, SRC, isin, isin_file, load, jload, other_form_named
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--txoutset-hash", default=""); a = ap.parse_args()
@@ -52,14 +56,19 @@ def main():
     if a.txoutset_hash: check(sethash == a.txoutset_hash, "the set hash computed again from the file is the one the node gave: %s" % sethash)
     else: print("     the set hash computed again from the file: %s (compare it with txoutset_hash of dumptxoutset)" % sethash)
     A = np.memmap(os.path.join(WORK, "addr", "addr.bin"), dtype=AREC, mode="r"); n = len(A)
-    cat = np.empty(n, "u1"); K = np.empty(n, U8)
+    cat = np.empty(n, "u1"); K = np.empty(n, U8); hh = np.empty((n, 32), "u1")
     for s in range(0, n, 4_000_000):
-        b = A[s:s + 4_000_000]; cat[s:s + len(b)] = b["cat"]; K[s:s + len(b)] = b["key8"]
+        b = A[s:s + 4_000_000]; cat[s:s + len(b)] = b["cat"]; K[s:s + len(b)] = b["key8"]; hh[s:s + len(b)] = np.frombuffer(b["h"].tobytes(), "u1").reshape(-1, 32)
     del A
-    o = np.argsort(K, kind="stable"); K, cat = K[o], cat[o]; del o
+    o = np.argsort(K, kind="stable"); K, cat, hh = K[o], cat[o], hh[o]; del o
     check(np.array_equal(K, load(os.path.join(STATE, "prev_addr_keys.bin"))), "addresses with coins: %d, the same as state/prev_addr_keys.bin" % n)
     btc = isin_file(K, os.path.join(BASE, "everspent_sorted.bin"))
     for name in ("node_named.bin", "node_shown.bin", "prev_btc.bin"): btc |= isin(K, load(os.path.join(STATE, name)))
+    if st.get("rules", 1) >= 2 and st.get("rules_run") == st.get("runs"):
+        if not os.path.exists(os.path.join(kb.BIN, "keytool")): check(False, "bin/keytool is there (this release was built with the rule of the other address forms)"); print("NOT THE SAME: bin/keytool is missing"); return 1
+        f_o = other_form_named(cat, K, hh, load(os.path.join(STATE, "node_named.bin")))[0]; btc |= f_o
+        print("     the rule of the other address forms: %d addresses" % int(f_o.sum()), flush=True)
+    del hh
     keyaddr = (cat == 5) | (cat == 7); other = np.zeros(n, bool)
     for c in chains: other |= isin(K, load(os.path.join(BASE, c["file"]))) & keyaddr       # only addresses of a key, as in keylist_build.py
     L = K[btc | other]

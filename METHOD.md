@@ -6,12 +6,13 @@ The list is rebuilt from my own Bitcoin node. This file says what goes into it, 
 
 An address is in the list if it held coins at the block of the list and one of two things is true.
 
-**A. The Bitcoin chain shows its key or script.** Coins were spent from the address, or its key or script is shown on the chain in another way. For P2SH and P2WSH (3… and long bc1q…) only the script counts, not the keys inside it. The facts come from four places:
+**A. The Bitcoin chain shows its key or script.** Coins were spent from the address, or its key or script is shown on the chain in another way. For P2SH and P2WSH (3… and long bc1q…) only the script counts, not the keys inside it. The facts come from five places:
 
 1. A public dataset of the Bitcoin chain: every address that an input names, up to block 978,976. That is 1,441,544,644 addresses.
 2. The blocks from 978,755 on, read from my own node: keys and scripts in inputs, and keys in the scripts of outputs.
 3. Keys that sit in unspent outputs of the snapshot.
 4. Everything that earlier lists held for this reason. Nothing is taken out of these sets, so an address that was in a list for this reason is in every later list in which it holds coins.
+5. Another address form of the same key hash or the same script, when an input names that form in the dataset or in the blocks my node read. P2PKH, P2WPKH and P2SH-P2WPKH (1…, short bc1q… and 3…) of one key hash show the same key. A P2WSH address and the P2SH address of the same script, plain or as P2SH-P2WSH, show the same script. This rule is in the builds after block 979,107. The nested forms are taken from the dataset alone. Run on the data of that block it adds 7,869 addresses with 3,817.53 BTC: 7,725 key addresses and 144 P2WSH.
 
 **B. Another chain shows its key.** The address is P2PKH or P2WPKH (1… or short bc1q…), the Bitcoin chain does not show its key, and the same key was used in a spend on another chain that was read for the list. Only keys are taken. A script shown on another chain is not.
 
@@ -25,7 +26,7 @@ Each build is checked against the last build before anything leaves the node:
 
 - The address of the first block must be in the list.
 - No address that still holds coins drops out of the list.
-- Every address that is new in the list and held coins at the last build too is explained by a block read since then. There is one exception. In the first build after I replace the sets of other chains, what the new sets add counts as explained. The list at block 979,107 is such a build.
+- Every address that is new in the list and held coins at the last build too is explained by a block read since then. There are two exceptions. In the first build after I replace the sets of other chains, what the new sets add counts as explained. The list at block 979,107 is such a build. In the first build with the rule of the other address forms, and in the first build after one made without it, what that rule adds counts as explained. If that is more than 20,000 addresses, the build stops.
 - The count of the list, and of all addresses with coins, moves by no more than 3%. I can lift this limit by hand for one build.
 
 The node puts the list into a private store. A checking script moves it from there into the public repository. It builds every piece again from `all.bin` and compares it byte by byte. As of 7 December 2026 I start that move by hand.
@@ -63,6 +64,8 @@ Up to the list at block 979,025 Bitcoin Cash was read from a public dataset that
 - Before January 2026 (block 933,344) spends on Bitcoin are known only from the public dataset. My node does not keep those blocks, so I cannot check the dataset there.
 - Keys shown by inputs of another kind before block 978,755 are found as far as the dataset names them, and from January 2026 also as far as my node found them for the first list.
 - For P2SH and P2WSH only a shown script counts. Keys inside a script that was never shown cannot be known.
+- The other address forms are found from one side only. A P2SH address (3…) does not show which key or script it wraps. So a 3… address that was never spent from is not found by this rule, even when a spend from another form has shown its key or script.
+- Before segwit was active (block 481,824) an output with a witness program, bare or inside P2SH, could be spent without showing a key or a script. The dataset names the address of such an output like any other spent address. I have not counted these.
 - The other chains are read up to the dates in the table. Bitcoin SV, eCash, Bitcoin Gold and the other forks are not read. Scripts shown on other chains are not taken. So B is a lower bound.
 - On Bitcoin Cash 53 more addresses, with 1.08 BTC at block 979,074, have their key shown only inside a revealed script or in an output. Bitcoin Cash does not put them in the list. 5 of them are in it because their key spent on another chain.
 - On Bitcoin Cash up to block 845,676 a key shown only by spending a pay to public key output or a bare multisig is known as far as the dataset names it. After that block my node gave the spent outputs for 131,710 of 134,894 blocks and skipped none for its size. The other 3,184 have no such record. I take them for blocks with no spends and have not checked that.
