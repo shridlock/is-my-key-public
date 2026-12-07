@@ -1,0 +1,103 @@
+# How the list is built
+
+This folder holds the code that builds the list of the page from a Bitcoin node and a few input sets. These are the files that built the list for block 979,107, apart from comments and one message that `dumpscan` prints.
+
+**What is not here yet.** The input sets, about 20 GB, and the state of the last build are not uploaded. The scripts that made the input sets are not in the repository either. A build does not start without `state/state.json` and the sets in `base/`. Until they are uploaded, you can read the code and build the tools, but nobody can build the same list without me.
+
+## Files
+
+- `keylist_build.py` does one whole build. Its first lines describe every step.
+- `dumpscan.c` reads the snapshot of the node's coin set and computes the hash of the set again.
+- `addrtab.c` turns the coins into one row per address.
+- `keytool.c` reads blocks and writes down the keys and scripts that their inputs show, and the keys in the scripts of their outputs.
+- `common.h` is shared by the three C files.
+
+The step that cuts the list into pieces is `src/build_site.py` of this repository.
+
+## One build
+
+1. **gates.** The node must be at the tip, within two blocks of its headers, and the disk must have room.
+2. **snapshot.** The node writes its set of unspent coins to a file: `dumptxoutset` with the type `latest`.
+3. **scan.** `dumpscan` reads every coin in the file and computes the hash of the set from what it read. If that is not the hash the node gave, the build stops. `addrtab` then makes one row per address, for the four kinds P2PKH, P2SH, P2WPKH and P2WSH.
+4. **blocks.** Every block from the last build to the block of the snapshot is read from the node. The last 6 blocks of the build before are read again, and 100 if the block it ended on is no longer in the chain. The build walks back from the snapshot block by the links in the headers, so the blocks are those of the snapshot's own chain. `keytool` writes down the keys and scripts in them.
+5. **list.** An address with coins goes into the list if its fingerprint is in `everspent_sorted.bin`, in the set of another chain, or in one of the first three files of `state/` below.
+6. **site.** `build_site.py` writes `all.bin`, the 4,096 pieces and `meta.json`.
+7. **checks.** The new list is compared with the one before it. The address of the first block must be in the list. No address that still holds coins may leave the list. Every address that is new in the list and held coins at the last build must have its key or script in the blocks read since then, or its key in an unspent output. In the first build after I replace the sets of other chains, what the new sets add counts as explained. The count of the list, and of all addresses with coins, may move by 3% at most. The block must be above the block of the list before. If a check fails the build stops: the sets in `state/` are not changed and nothing goes out. A state that has made no build yet (`runs` is 0 in `state.json`) gets 5% in its first build and no check of the new addresses.
+8. **push.** The built list goes to a private repository of mine as one commit. A checking script moves it from there to the public repository of the list. For now I start that move by hand.
+
+A fingerprint in these files is the first 8 bytes of SHA-256 of the address text. The published list keeps the first 6 of them.
+
+## The input sets
+
+Each set is a file of fingerprints, 8 bytes each, sorted as little-endian 64-bit numbers. Sorted byte by byte they would not work. The sizes are those used for block 979,107.
+
+Fixed sets, in `base/`:
+
+| File | Size | What it holds | Made from |
+|---|---:|---|---|
+| `everspent_sorted.bin` | 11.5 GB | every address that an input names on Bitcoin, up to block 978,976: 1,441,544,644 addresses | a public dataset of the Bitcoin chain |
+| `bch_keys_v2.bin` | 1.1 GB | the P2PKH and P2WPKH address of every key that spent on Bitcoin Cash, from the split at block 478,559 to block 980,570 | my own Bitcoin Cash node, and a public dataset of that chain up to block 845,676 |
+| `litecoin_keys.bin` | 3.8 GB | the same for Litecoin, up to 2026-06-21 | a public dataset |
+| `dogecoin_keys.bin` | 1.3 GB | the same for Dogecoin, up to 2024-11-13 | a public dataset |
+| `dash_keys.bin` | 1.8 GB | the same for Dash, up to 2023-05-29 | a public dataset |
+| `zcash_keys.bin` | 0.1 GB | the same for Zcash, up to 2022-05-15 | a public dataset |
+| `chains.json` | 371 bytes | the five files above, each with the line that names it in `meta.json` | the lines are typed by hand |
+
+A set of another chain is used only for P2PKH and P2WPKH addresses. A script shown on another chain is not taken.
+
+Files that a build carries over to the next one, in `state/`:
+
+| File | Size | What it holds |
+|---|---:|---|
+| `prev_btc.bin` | 72 MB | every address that an earlier list held because of the Bitcoin chain |
+| `node_named.bin` | 21 MB | addresses that inputs name in the blocks my node read, from block 978,755 on |
+| `node_shown.bin` | 89 MB | keys shown another way in those blocks, and keys that sit in unspent outputs |
+| `prev_addr_keys.bin` | 416 MB | every address that held coins at the last build |
+| `prev_list_keys.bin` | 73 MB | the last list |
+| `state.json` | | the block and the hash the last build ended on, and the counts of the last list |
+
+The first three only grow, and they are the ones that put an address into the list. The last three are replaced by every build and are what the checks compare with.
+
+## Building the tools
+
+```
+gcc -O2 -Wall -Wno-deprecated-declarations -static -o dumpscan dumpscan.c -lcrypto
+gcc -O2 -Wall -Wno-deprecated-declarations -static -o addrtab  addrtab.c  -lcrypto
+gcc -O2 -Wall -Wno-deprecated-declarations -static -o keytool  keytool.c  -lcrypto
+```
+
+They need the headers and the static library of OpenSSL 3 (`libssl-dev` on Ubuntu). I build them with gcc 13.3 on Ubuntu 24.04. gcc prints a few warnings, about indentation in `addrtab.c` and about static linking. They are expected. `keylist_build.py` needs Python 3 and numpy.
+
+## Running a build
+
+The script expects one folder, `/srv/keylist` unless `KEYLIST_ROOT` names another:
+
+```
+bin/     dumpscan, addrtab, keytool
+src/     keylist_build.py, build_site.py, index.src.html
+base/    the fixed sets
+state/   the files a build carries over
+work/    emptied before and after every build
+out/     the built list in out/current/, and a report for every build that passed
+```
+
+```
+python3 src/keylist_build.py --mode no-push
+```
+
+`--mode no-push` does everything but the push. It is not a trial: it replaces the files in `state/` and `out/current/`, and the next build is compared with it. `--mode push-only` pushes what the last build made. Without `--mode` the build ends with a push to the repository in `KEYLIST_REMOTE`, which is mine, with a key in `.ssh/` of the same folder.
+
+What it needs:
+
+- A Bitcoin Core node on the same machine, at the tip, with the RPC on 127.0.0.1. I run Bitcoin Core 31.1. The node may be pruned if it still has every block since the last build and the 100 before it. `KEYLIST_COOKIE` is the node's cookie file and `KEYLIST_RPC_PORT` its port.
+- A folder that the node can write the snapshot into and the build can read and delete from: `KEYLIST_DUMP_DIR`.
+- About 16 GB of free disk at the peak. The script stops below 270 GiB free, because `DISK_GUARD_GIB` is set to 250 for my machine. Change it for yours.
+- Memory: I run it with a limit of 24 GB.
+
+On my machine the last three builds took 317 to 335 seconds each. Writing the snapshot took about two minutes of that, and for about 52 seconds of it the node did not answer other calls.
+
+Two files in `state/` change one build and are removed by it. `allow_change_once` with a number such as `0.10` lifts the 3% limit. `keep_addr_once` keeps the table of addresses, 5.8 GB, in `out/`.
+
+## Licence
+
+MIT, as the rest of this repository. No warranty.
