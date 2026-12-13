@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- This line makes the browser refuse outside code, and background requests to anything but the folder of the list. It does not stop navigation. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-U01HkFX3fWgNSAo+2oRINP/U5LceZvQydyTYLplXZcw='; style-src 'sha256-UFy3jaOoSbT3gwRkuq5FNL6so1P1R1d3HbWC9tgksmU='; connect-src https://shridlock.github.io/is-my-key-public-data/; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fccQG/9AoRYFfsjEBx0JXo/jl7ILSQvr/nkXVGToy2E='; style-src 'sha256-UFy3jaOoSbT3gwRkuq5FNL6so1P1R1d3HbWC9tgksmU='; connect-src https://shridlock.github.io/is-my-key-public-data/; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Is the key of my Bitcoin address already public?</title>
@@ -95,7 +95,7 @@ a { color: inherit; }
 <li><strong>Key is on chain</strong> (addresses 1… and short bc1q…). Coins were spent from the address before, or the same key was shown elsewhere on the Bitcoin chain, or the same key spent on another chain read for this list.</li>
 <li><strong>Script is on chain</strong> (addresses 3… and long bc1q…). Coins were spent from the address before, or its script or the key it wraps was shown elsewhere on the Bitcoin chain.</li>
 <li><strong>Key is public</strong> (addresses bc1p…). A Taproot address carries its key in the address itself.</li>
-<li><strong>Not in the list.</strong> At the block of the list nobody had spent from the address, or it held no coins at that block. The list only covers addresses that held coins, so this page cannot tell these two apart. For 1… and short bc1q… it also means the key was not found elsewhere on the Bitcoin chain or on the other chains read for this list. Keys inside the script of a 3… or long bc1q… address are not checked.</li>
+<li><strong>Not in the list.</strong> At the block of the list nobody had spent from the address, or it held no coins at that block. The list only covers addresses that held coins, so this page cannot tell these two apart. For 1… and short bc1q… it also means the key was not found elsewhere on the Bitcoin chain or on the other chains read for this list. Keys inside the script of a 3… or long bc1q… address are not checked, apart from one case: a 3… address that wraps a single key shown elsewhere on the Bitcoin chain. Even that case is not always found.</li>
 </ul>
 <p>What is public stays public for everything that sits on the address.</p>
 
@@ -418,7 +418,7 @@ async function check() {
   } else {
     show('none', 'Not in the list', [
       'As of ' + blockLabel() + ' nobody had spent from this address, or it held no coins at that block. This page cannot tell these two apart.',
-      script ? 'Keys inside the script of this address are not checked.' : 'For an address that held coins it also means its key was not found elsewhere on the Bitcoin chain or on the other chains read for this list.',
+      script ? 'Keys inside the script of this address are not checked, apart from one case: a 3… address that wraps a single key shown elsewhere on the Bitcoin chain. Even that case is not always found.' : 'For an address that held coins it also means its key was not found elsewhere on the Bitcoin chain or on the other chains read for this list.',
       'The page cannot see keys that got out off chain or on a chain it did not read.',
       script ? null : chainsLine()
     ], address.text);
