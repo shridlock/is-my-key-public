@@ -15,7 +15,11 @@ One run:
                                           history of the chain shows up to block 979,085, in any address form. Without it: as before
               state/prev_btc.bin          every address an earlier list held for a reason on the Bitcoin chain
               state/node_named.bin        addresses named by inputs of their own kind in blocks this node read
-              state/node_shown.bin        keys shown another way: in an input of another kind, or in an output script
+              state/node_shown.bin        keys shown another way: in an input of another kind, or in an output script. From the build
+                                          for block 979,915 on keytool also writes every key it sees in a block as the 3... address that
+                                          wraps it (P2SH-P2WPKH), and a key published in 65 bytes as the three addresses of its 33-byte form.
+                                          For a key that sits in an unspent output only its hash is known here: the 3... address of
+                                          that hash is kept, the 33-byte form of a 65-byte key is not
             and addresses with coins that have another address form which an input names, in the dataset or in the blocks of this node
             (other_forms): P2PKH, P2WPKH and P2SH-P2WPKH of one key hash; a P2WSH address whose script was spent behind a P2SH
             address, plain or P2SH-P2WSH. The hash of a P2SH address does not give its other forms, so this is found from one side only.
@@ -30,7 +34,10 @@ One run:
   keylist_build.py --mode no-push    stop before the push
   keylist_build.py --mode push-only  push what the last run built
 A file state/allow_change_once with a number lifts the limit on the change of the counts for one run; a file state/keep_addr_once keeps
-the table of addresses of one run in out/addr_table_<block>.bin.
+the table of addresses of one run in out/addr_table_<block>.bin. A file state/reread_from_once with a block height makes one run read
+the blocks from that height on (after a change of keytool). Blocks an earlier run read are read again. Blocks below 978,755, where the
+first run of this script began, were never in the two node sets: all they show goes into them at once, and they grow by that much.
+The height must not be below what the node keeps: a run with such a file stops at the gates, before the snapshot.
 A fingerprint here is the first 8 bytes of SHA-256 of the address text, kept as a little-endian number."""
 import argparse, base64, fcntl, hashlib, http.client, json, os, shutil, struct, subprocess, sys, threading, time
 import numpy as np
@@ -117,6 +124,13 @@ class Probe(threading.Thread):
             except Exception: pass
             self.longest = max(self.longest, time.time() - t); self.calls += 1; self.stop.wait(1)
 
+def reread_from():
+    """state/reread_from_once: the block height from which this run reads the blocks, or None"""
+    p = os.path.join(STATE, "reread_from_once")
+    if not os.path.exists(p): return None
+    try: return int(open(p).read().strip())
+    except (ValueError, OSError) as e: log("reread_from_once is not a readable number, ignored (%s)" % type(e).__name__); return None
+
 def gates():
     step("gates")
     free = shutil.disk_usage(ROOT).free / 2**30
@@ -125,6 +139,9 @@ def gates():
     info = rpc("getblockchaininfo")
     log("node: blocks %d, headers %d, pruned from %s, initial download %s" % (info["blocks"], info["headers"], info.get("pruneheight"), info["initialblockdownload"]))
     if info["initialblockdownload"] or info["headers"] - info["blocks"] > 2: raise Stop("the node is not at the tip")
+    rr = reread_from()
+    if rr is not None and (rr < 0 or rr < (info.get("pruneheight") or 0)):
+        raise Stop("reread_from_once asks for block %d, the node keeps blocks from %s: remove the file or write a higher block into it" % (rr, info.get("pruneheight")))
     return info
 
 def clean_dump_dir():
@@ -168,6 +185,8 @@ def blocks(d, st):
     step("blocks")
     H = d["base_height"]; last = st["last_height"]; lo = last - OVERLAP + 1
     if H < last: raise Stop("the snapshot block %d is below the last run %d" % (H, last))
+    rr = reread_from()                                  # a block height in state/reread_from_once. The file is removed after the commit
+    if rr is not None and rr < lo: lo = rr; log("reread_from_once: the blocks are read from %d" % lo)
     out = os.path.join(OUT, "run_new.bin")            # in out/, so that the commit can rename it inside one folder
     with open(out, "wb") as fo:
         p = subprocess.Popen([os.path.join(BIN, "keytool"), "blocks"], stdin=subprocess.PIPE, stdout=fo, stderr=subprocess.PIPE)
@@ -216,10 +235,11 @@ def isin_file(qs, path, chunk=1 << 26):
         if hi > lo: out[lo:hi] |= isin(qs[lo:hi], c)
     return out
 def vis_keys(path):
-    """viskeys.bin of dumpscan (1 byte source, 20 bytes hash of a key that sits in an unspent output) -> both address forms"""
+    """viskeys.bin of dumpscan (1 byte source, 20 bytes hash of a key that sits in an unspent output) -> its P2PKH and P2WPKH address
+    and the 3... address that wraps it (P2SH-P2WPKH)"""
     v = np.fromfile(path, dtype=np.dtype([("src", "u1"), ("h", "V20")]))
-    r = subprocess.run([os.path.join(BIN, "keytool"), "h160"], input=np.ascontiguousarray(v["h"]).tobytes(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if r.returncode or len(r.stdout) != 16 * len(v): raise Stop("keytool h160 failed")
+    r = subprocess.run([os.path.join(BIN, "keytool"), "h160x"], input=np.ascontiguousarray(v["h"]).tobytes(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if r.returncode or len(r.stdout) != 24 * len(v): raise Stop("keytool h160x failed")
     return np.unique(np.frombuffer(r.stdout, dtype=U8))
 
 def other_forms(cat, K, hh):
@@ -364,7 +384,8 @@ def commit(rep, ns, d, bl, st):
     keep = os.path.join(STATE, "keep_addr_once")                   # a file with this name asks to keep the table of addresses of this run (5.8 GB) for counts that need balances
     if os.path.exists(keep):
         shutil.copyfile(os.path.join(WORK, "addr", "addr.bin"), os.path.join(OUT, "addr_table_%d.bin" % rep["block"])); os.remove(keep); log("the table of addresses is kept in out/")
-    if os.path.exists(os.path.join(STATE, "allow_change_once")): os.remove(os.path.join(STATE, "allow_change_once"))
+    for once in ("allow_change_once", "reread_from_once"):
+        if os.path.exists(os.path.join(STATE, once)): os.remove(os.path.join(STATE, once))
 
 def push(st):
     step("push")

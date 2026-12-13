@@ -10,7 +10,10 @@
  *                 a last push that is a witness program, 0x00 0x14 <20> or 0x00 0x20 <32>, counts only when
  *                 the same input has a witness: the push alone shows neither a key nor a script)
  *       class 2: the key is shown another way: any public key in any input or in an output script,
- *                written as its P2PKH and its P2WPKH address
+ *                written as its P2PKH and its P2WPKH address. Every public key, wherever it is seen, is also written
+ *                as the 3... address that wraps it (P2SH-P2WPKH, the P2SH address of the script 0x00 0x14 <hash of the key>).
+ *                A key published in 65 bytes (04, 06, 07) is written in its 33-byte form too: the same three addresses of
+ *                02/03 <x>, the prefix taken from the last byte of y. The other way, from 33 bytes to 65, is not done here
  *   keytool h160        stdin: 20-byte hashes of public keys; stdout: 16 bytes each: key8 of P2PKH | key8 of P2WPKH
  *   keytool h160x       the same input; stdout: 24 bytes each: key8 of P2PKH | key8 of P2WPKH | key8 of P2SH-P2WPKH
  *   keytool check-addr  stdin: addr.bin of addrtab (112-byte records); recomputes key8 of every record, prints mismatches
@@ -74,7 +77,12 @@ static void rec(uint8_t cls, int kind, const uint8_t *h, uint32_t ht) {
     uint8_t r[13]; r[0] = cls; key8_of(kind, h, r + 1); memcpy(r + 9, &ht, 4);
     fwrite(r, 1, 13, stdout); N_REC++;
 }
-/* kind: 'H' hash160 of a push, 'W' sha256 of the last witness item, 'O' hash160 of a public key in an output script.
+/* the 3... address that wraps a key as P2SH-P2WPKH: whoever sees the key can build the script 0x00 0x14 <hash> and its P2SH address */
+static void rec_wrap(const uint8_t *h, uint32_t ht) {
+    uint8_t rs[22] = {0x00, 0x14}, sh[32] = {0}; memcpy(rs + 2, h, 20); hash160(rs, 22, sh); rec(2, A_SH, sh, ht);
+}
+/* kind: 'H' hash160 of a push, 'W' sha256 of the last witness item, 'O' hash160 of a public key in an output script,
+ * 'c' hash160 of the 33-byte form of a key that was published in 65 bytes.
  * aux as in blkscan: 1 public key form, 2 last push of scriptSig, 4 witness item, 8 key inside a script */
 static void emit(uint8_t kind, const uint8_t h[32], uint8_t aux, uint32_t ht) {
     uint64_t key = le64(h) ^ le64(h + 8) ^ ((uint64_t)kind << 56) ^ ((uint64_t)aux << 48);
@@ -82,14 +90,20 @@ static void emit(uint8_t kind, const uint8_t h[32], uint8_t aux, uint32_t ht) {
     if (DC[ix] == key) { N_DEDUP++; return; }
     DC[ix] = key;
     if (kind == 'W') { rec(1, A_WSH, h, ht); return; }
-    if (kind == 'O') { rec(2, A_PKH, h, ht); rec(2, A_WPKH, h, ht); return; }
+    if (kind == 'O' || kind == 'c') { rec(2, A_PKH, h, ht); rec(2, A_WPKH, h, ht); rec_wrap(h, ht); return; }
     if (aux & 1) {
         if (aux == 1) { rec(1, A_PKH, h, ht); rec(2, A_WPKH, h, ht); }
         else if (aux == 5) { rec(1, A_WPKH, h, ht); rec(2, A_PKH, h, ht); }
         else { rec(2, A_PKH, h, ht); rec(2, A_WPKH, h, ht); }
+        rec_wrap(h, ht);
     } else if ((aux & 2) && !(aux & 8)) rec(1, A_SH, h, ht);
 }
-static void cand_h160(const uint8_t *d, size_t n, uint8_t aux, uint32_t ht) { uint8_t h[32] = {0}; hash160(d, n, h); N_CAND++; emit('H', h, aux, ht); }
+/* a key published in 65 bytes shows its 33-byte form as well: prefix 02 or 03 by the last byte of y, then x */
+static void short_form(const uint8_t *d, size_t n, uint32_t ht) {
+    if (n != 65) return;
+    uint8_t c[33], h[32] = {0}; c[0] = (uint8_t)(2 | (d[64] & 1)); memcpy(c + 1, d + 1, 32); hash160(c, 33, h); emit('c', h, 0, ht);
+}
+static void cand_h160(const uint8_t *d, size_t n, uint8_t aux, uint32_t ht) { uint8_t h[32] = {0}; hash160(d, n, h); N_CAND++; emit('H', h, aux, ht); if (aux & 1) short_form(d, n, ht); }
 static void cand_sha(const uint8_t *d, size_t n, uint32_t ht) { uint8_t h[32]; SHA256(d, n, h); N_CAND++; emit('W', h, 0, ht); }
 static void interior_keys(const uint8_t *s, size_t n, uint8_t aux, uint32_t ht) {
     size_t i = 0; uint8_t op; const uint8_t *d; size_t dl;
@@ -122,7 +136,7 @@ static void do_output(const uint8_t *s, size_t n, uint32_t ht) {
     if (n == 25 && s[0] == 0x76 && s[1] == 0xa9 && s[2] == 0x14 && s[23] == 0x88 && s[24] == 0xac) return;
     if (n == 23 && s[0] == 0xa9 && s[1] == 0x14 && s[22] == 0x87) return;
     size_t i = 0; uint8_t op; const uint8_t *d; size_t dl;
-    while (getop(s, n, &i, &op, &d, &dl)) if (valid_pk(d, dl)) { uint8_t h[32] = {0}; hash160(d, dl, h); N_OUTKEY++; emit('O', h, 0, ht); }
+    while (getop(s, n, &i, &op, &d, &dl)) if (valid_pk(d, dl)) { uint8_t h[32] = {0}; hash160(d, dl, h); N_OUTKEY++; emit('O', h, 0, ht); short_form(d, dl, ht); }
 }
 static int cs(const uint8_t **p, const uint8_t *e, uint64_t *v) {
     if (*p >= e) return 0;
