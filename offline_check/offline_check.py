@@ -140,7 +140,7 @@ def answer(text, whole, info):
     found = in_list(whole, sha256(text.encode())[:ENTRY])
     script, block, chains = kind in ('P2SH', 'P2WSH'), describe(info), chains_line(info)
     if found and script:
-        return 'Script is on chain', text, ['Coins were spent from this address before, so its script and the keys in it are on chain.',
+        return 'Script is on chain', text, ['Coins were spent from this address before, or its script or the key it wraps was shown elsewhere on the Bitcoin chain.',
                                             'The list is as of %s.' % block]
     if found:
         return 'Key is on chain', text, ['Coins were spent from this address before, or the same key was shown elsewhere: '

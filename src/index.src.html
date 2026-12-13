@@ -93,7 +93,7 @@ a { color: inherit; }
 <h2>What the answers mean</h2>
 <ul>
 <li><strong>Key is on chain</strong> (addresses 1… and short bc1q…). Coins were spent from the address before, or the same key was shown elsewhere on the Bitcoin chain, or the same key spent on another chain read for this list.</li>
-<li><strong>Script is on chain</strong> (addresses 3… and long bc1q…). Coins were spent from the address before, so its script and the keys in it are on chain.</li>
+<li><strong>Script is on chain</strong> (addresses 3… and long bc1q…). Coins were spent from the address before, or its script or the key it wraps was shown elsewhere on the Bitcoin chain.</li>
 <li><strong>Key is public</strong> (addresses bc1p…). A Taproot address carries its key in the address itself.</li>
 <li><strong>Not in the list.</strong> At the block of the list nobody had spent from the address, or it held no coins at that block. The list only covers addresses that held coins, so this page cannot tell these two apart. For 1… and short bc1q… it also means the key was not found elsewhere on the Bitcoin chain or on the other chains read for this list. Keys inside the script of a 3… or long bc1q… address are not checked.</li>
 </ul>
@@ -362,7 +362,7 @@ const EXPLAIN = {
     'Anybody can read the public key. It stays public for every coin that sits on the address and for every coin sent to it later.']],
   script: ['open', 'Script is on chain', [
     'For addresses that start with 3, and for bc1q addresses of 62 characters.',
-    'Coins were spent from the address before, so its script and the public keys in it are on chain.',
+    'Coins were spent from the address before, or its script or the key it wraps was shown elsewhere on the Bitcoin chain.',
     'They stay public for every coin that sits on the address and for every coin sent to it later.']],
   taproot: ['open', 'Key is public', [
     'For addresses that start with bc1p (Taproot).',
@@ -412,7 +412,7 @@ async function check() {
   if (mine !== lastCheck) return;
   const script = address.type === 'P2SH' || address.type === 'P2WSH';
   if (found && script) {
-    show('open', 'Script is on chain', ['Coins were spent from this address before, so its script and the keys in it are on chain.', 'The list is as of ' + blockLabel() + '.'], address.text);
+    show('open', 'Script is on chain', ['Coins were spent from this address before, or its script or the key it wraps was shown elsewhere on the Bitcoin chain.', 'The list is as of ' + blockLabel() + '.'], address.text);
   } else if (found) {
     show('open', 'Key is on chain', ['Coins were spent from this address before, or the same key was shown elsewhere: on the Bitcoin chain, or on another chain read for this list. Its public key is public.', 'The list is as of ' + blockLabel() + '.', chainsLine()], address.text);
   } else {

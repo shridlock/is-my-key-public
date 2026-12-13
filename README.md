@@ -31,7 +31,7 @@ The page is one file, `index.html`, with one script and no outside code. Its fir
 ## What the page says
 
 - **Key is on chain** (addresses 1… and short bc1q…). Coins were spent from the address before, or the same key was shown elsewhere on the Bitcoin chain, or the same key spent on another chain read for the list.
-- **Script is on chain** (addresses 3… and long bc1q…). Coins were spent from the address before, so its script and the keys in it are on chain.
+- **Script is on chain** (addresses 3… and long bc1q…). Coins were spent from the address before, or its script or the key it wraps was shown elsewhere on the Bitcoin chain.
 - **Key is public** (addresses bc1p…). A Taproot address carries its key in the address itself.
 - **Not in the list.** At the block of the list nobody had spent from the address, or it held no coins at that block. The list only covers addresses that held coins, so the page cannot tell these two apart. For 1… and short bc1q… it also means the key was not found elsewhere on the Bitcoin chain or on the other chains read for the list. Keys inside the script of a 3… or long bc1q… address are not checked.
 
@@ -126,3 +126,4 @@ Until 7 December 2026 every list had a row here. From then on a row is added her
 | 2026-12-06, list with 4 more addresses | 978,760 | 9,062,350 | `b41555e65388924ec690ca9f7a9d2dfdfb06e83ace5caae0ced20c1a9385b1f3` | `8cc2ae74c99d8cac609e7e44bbcf07eba02bfc56dd1df79ecbff129ae87db81b` |
 | 2026-12-06, first list from the new builder | 979,025 | 9,055,242 | `0d4d37128f048e75f15703178f4861a6b6e09ee2da147d9da7a2e02694c064fc` | `8cc2ae74c99d8cac609e7e44bbcf07eba02bfc56dd1df79ecbff129ae87db81b` |
 | 2026-12-07, other chains named by the list | 979,107 | 9,064,840 | `fa21190942ed0f88997dd49ddaa1f8db4b6c261ad92ddf774655e7e693b6b8c2` | `87cdbbd3481f36928f4bd438494e7c1e45491cfab1f4c4bc515b7d49929da4d5` |
+| 2026-12-13, new words under Script is on chain | 979,912 | 9,065,798 | `727d5ccc8f2541cc4d25102e0c2662ae8d2355046452fb4981d08f65a8e4ae0b` | `5387643af9fa8411dea7b62a98701d6c38dfe901a1a2ac8768bd3d9865dafd3d` |
