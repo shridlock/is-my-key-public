@@ -148,7 +148,7 @@ def answer(text, whole, info):
                                          'The list is as of %s.' % block] + ([chains] if chains else [])
     return 'Not in the list', text, [
         'As of %s nobody had spent from this address, or it held no coins at that block. This script cannot tell these two apart.' % block,
-        'Keys inside the script of this address are not checked.' if script else
+        'Keys inside the script of this address are not checked, apart from one case: a 3… address that wraps a single key shown elsewhere on the Bitcoin chain. Even that case is not always found.' if script else
         'For an address that held coins it also means its key was not found elsewhere on the Bitcoin chain or on the other chains read for this list.',
         'The script cannot see keys that got out off chain or on a chain it did not read.'] + ([chains] if chains and not script else [])
 
