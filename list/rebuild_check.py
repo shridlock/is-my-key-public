@@ -24,14 +24,18 @@ What is checked, one line each:
   the snapshot is of the block that state/state.json names, and every coin of it was read
   the set hash that dumpscan computed again from the file is the one the node gave
   the addresses with coins are those of state/prev_addr_keys.bin
+  base/history_shown.bin has the size and SHA-256 that state/state.json gives, if the release was built with it
   the list is state/prev_list_keys.bin
   all.bin, cut by build_site.py, has the count and the SHA-256 of state/state.json
 The built list is left in out/rebuild/list/. Everything is compared with the files of the release. Set the SHA-256 of all.bin
 against the table in the README of the published list yourself.
 
-A release whose state/state.json has "rules": 2 and the same number in "rules_run" and "runs" was built with the rule of
-the other address forms (other_forms in keylist_build.py), and this script applies it too. The list of block 979,107 was
-built before that rule.
+A release whose state/state.json has "rules" of 2 or more and the same number in "rules_run" and "runs" was built with the
+rule of the other address forms (other_forms in keylist_build.py), and this script applies it too. The list of block 979,107
+was built before that rule. If, with the same number in "rules_run" and "runs", "rules" is 3 or more and "history_sig" names
+a file, the release was built with base/history_shown.bin too, the set of a full pass over the history of the chain, and this
+script applies it. The lists of blocks 979,107 and 979,179 were built without it, and the file is not used for them even when
+it is in base/.
 
 Why the sets after a build give the list of that build: node_named.bin and node_shown.bin after the build are the
 sets the build used. prev_btc.bin after the build is the one before it plus addresses that the build put into the
@@ -69,6 +73,12 @@ def main():
         f_o = other_form_named(cat, K, hh, load(os.path.join(STATE, "node_named.bin")))[0]; btc |= f_o
         print("     the rule of the other address forms: %d addresses" % int(f_o.sum()), flush=True)
     del hh
+    hs = st.get("history_sig") if st.get("rules", 1) >= 3 and st.get("rules_run") == st.get("runs") else None
+    if hs:                                  # the last build had base/history_shown.bin; a build by older code after it leaves history_sig but did not use the file
+        try: hist, sig = kb.load_sorted(os.path.join(BASE, "history_shown.bin"))
+        except kb.Stop as e: hist, sig = np.zeros(0, U8), None; print("     " + str(e))
+        check(sig == hs, "base/history_shown.bin is the file that state/state.json names: %s" % " ".join(map(str, hs)))
+        f_h = isin(K, hist); btc |= f_h; print("     the set of the history pass: %d addresses" % int(f_h.sum()), flush=True)
     keyaddr = (cat == 5) | (cat == 7); other = np.zeros(n, bool)
     for c in chains: other |= isin(K, load(os.path.join(BASE, c["file"]))) & keyaddr       # only addresses of a key, as in keylist_build.py
     L = K[btc | other]

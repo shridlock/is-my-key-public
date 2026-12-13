@@ -11,6 +11,8 @@ One run:
               base/chains.json            the other chains read: for each a file of fingerprints (P2PKH and P2WPKH addresses of keys
                                           that spent on that chain) and the line that names it in the description of the list.
                                           Without this file: base/bch_keys.bin alone, as in the first lists
+              base/history_shown.bin      optional, fixed: addresses with coins at block 979,179 whose key or script a full pass over the
+                                          history of the chain shows up to block 979,085, in any address form. Without it: as before
               state/prev_btc.bin          every address an earlier list held for a reason on the Bitcoin chain
               state/node_named.bin        addresses named by inputs of their own kind in blocks this node read
               state/node_shown.bin        keys shown another way: in an input of another kind, or in an output script
@@ -47,8 +49,9 @@ NEED_GIB = 20             # what one run takes at its peak (about 16), with room
 OVERLAP = 6               # blocks read again below the last run
 MAX_CHANGE = 0.03         # the count of the list and of all addresses may move this much between two runs;
                           # a file state/allow_change_once with a number (0.10) lifts it for one run and is removed after it
-RULES = 2                 # 2: another address form of the same key hash or script counts (other_forms). What a new rule adds needs no
-RULES_MAX_NEW = 20000     # block to explain it in the first build that has it, up to this many addresses (block 979,107: 7,869)
+RULES = 3                 # 2: another address form of the same key hash or script counts (other_forms); 3: base/history_shown.bin counts.
+RULES_MAX_NEW = 20000     # What a new rule adds needs no block to explain it in the first build that has it, up to this many addresses
+                          # (block 979,107: 7,869; block 979,179: 13,205). The same holds for the first build after history_shown.bin is replaced
 CANARY = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"   # the address of the first block: its key is in the block itself, it must stay listed
 U8 = "<u8"
 AREC = np.dtype([("cat", "u1"), ("pad", "V7"), ("h", "V32"), ("key8", U8), ("sats", U8), ("sats_cb", U8), ("sats_t1", U8), ("sats_t2", U8),
@@ -188,6 +191,14 @@ def blocks(d, st):
 def load(p): return np.fromfile(p, dtype=U8) if os.path.exists(p) else np.zeros(0, U8)
 def save(p, a):
     np.ascontiguousarray(a, dtype=U8).tofile(p + ".new"); os.replace(p + ".new", p)
+def load_sorted(p):
+    """a fixed set that must be whole, sorted and with no repeats -> (the set, [name, size, SHA-256 of the file]); without the file (empty, None)"""
+    if not os.path.exists(p): return np.zeros(0, U8), None
+    b = open(p, "rb").read(); name = os.path.basename(p)
+    if len(b) % 8: raise Stop("%s has %d bytes, not a multiple of 8" % (name, len(b)))
+    a = np.frombuffer(b, dtype=U8)
+    if len(a) > 1 and not (a[1:] > a[:-1]).all(): raise Stop("%s is not sorted, or a fingerprint repeats" % name)
+    return a, [name, len(b), hashlib.sha256(b).hexdigest()]
 def isin(q, s):
     """q in s; s sorted, no repeats"""
     if not len(s) or not len(q): return np.zeros(len(q), bool)
@@ -255,12 +266,14 @@ def make_list(d, bl, st):
     named = merge(load(os.path.join(STATE, "node_named.bin")), run1)
     shown = merge(merge(load(os.path.join(STATE, "node_shown.bin")), run2), visr)
     prev_btc = load(os.path.join(STATE, "prev_btc.bin")); chains = jload(os.path.join(BASE, "chains.json")) or [{"file": "bch_keys.bin", "line": None}]
-    log("sets: this run named %d, shown %d, keys in unspent outputs %d; kept named %d (%.0f MB), shown %d (%.0f MB), earlier lists %d, other chains %d"
-        % (len(run1), len(run2), len(visr), len(named), len(named) * 8 / 1e6, len(shown), len(shown) * 8 / 1e6, len(prev_btc), len(chains)))
+    hist, hsig = load_sorted(os.path.join(BASE, "history_shown.bin"))
+    log("sets: this run named %d, shown %d, keys in unspent outputs %d; kept named %d (%.0f MB), shown %d (%.0f MB), earlier lists %d, other chains %d, history pass %d"
+        % (len(run1), len(run2), len(visr), len(named), len(named) * 8 / 1e6, len(shown), len(shown) * 8 / 1e6, len(prev_btc), len(chains), len(hist)))
     f_e = isin_file(K, os.path.join(BASE, "everspent_sorted.bin"))
     f_n1 = isin(K, named); f_n2 = isin(K, shown); f_p = isin(K, prev_btc); keyaddr = (cat == 5) | (cat == 7)
     f_o, of1, of2 = other_form_named(cat, K, hh, named); del hh
-    btc0 = f_e | f_n1 | f_n2 | f_p; btc = btc0 | f_o; f_b = np.zeros(n, bool); by_chain = {}
+    f_h = isin(K, hist); del hist                        # an empty set when the file is not there
+    btc0 = f_e | f_n1 | f_n2 | f_p; btc = btc0 | f_o | f_h; f_b = np.zeros(n, bool); by_chain = {}
     for c in chains:                                     # only addresses of a key: a script on another chain does not show the keys behind a Bitcoin script address
         f = isin(K, load(os.path.join(BASE, c["file"]))) & keyaddr; name = (c.get("line") or c["file"]).split(" to ")[0]
         by_chain[name] = {"fingerprints": int(os.path.getsize(os.path.join(BASE, c["file"])) // 8), "addresses": [int(f.sum()), round(float(sats[f].sum()) / 1e8, 2)],
@@ -272,6 +285,7 @@ def make_list(d, bl, st):
            "in_list": [int(inlist.sum()), B(inlist)], "not_in_list": [int((~inlist).sum()), B(~inlist)],
            "by_reason": {"dataset_named": [int(f_e.sum()), B(f_e)], "node_named": [int(f_n1.sum()), B(f_n1)], "node_shown": [int(f_n2.sum()), B(f_n2)],
                          "earlier_lists": [int(f_p.sum()), B(f_p)], "other_form": [int(f_o.sum()), B(f_o)], "other_form_only": [int((f_o & ~btc0).sum()), B(f_o & ~btc0)],
+                         "history_pass": [int(f_h.sum()), B(f_h)], "history_pass_only": [int((f_h & ~btc0 & ~f_o).sum()), B(f_h & ~btc0 & ~f_o)],
                          "other_chains": [int(f_b.sum()), B(f_b)],
                          "other_chains_only": [int((f_b & ~btc).sum()), B(f_b & ~btc)], "by_chain": by_chain, "node_only": [int(((f_n1 | f_n2) & ~f_e & ~f_p).sum()), B((f_n1 | f_n2) & ~f_e & ~f_p)]},
            "by_kind": {nm: {"addresses": int((cat == c).sum()), "in_list": [int((inlist & (cat == c)).sum()), B(inlist & (cat == c))]} for c, nm in CATS.items()}}
@@ -280,10 +294,13 @@ def make_list(d, bl, st):
     left = pl[~isin(pl, L)]; left_holding = int(isin(left, K).sum())
     add_m = inlist & ~isin(K, pl); held = add_m & isin(K, pa)
     explained = isin(K, run1) | isin(K, run2) | isin(K, visr) | (f_o & isin(of1, run1))     # the last: its other form was spent from in these blocks
-    if st.get("rules", 1) < RULES or st.get("rules_run") != st.get("runs"):       # the rule is new, or a build without it ran in between
-        nn = int((f_o & ~btc0 & ~f_b & add_m).sum())
-        if nn > RULES_MAX_NEW: raise Stop("the rule of the other address forms adds %d addresses at once, more than %d" % (nn, RULES_MAX_NEW))
-        explained |= f_o; log("the rule of the other address forms is new in this build; the %d addresses it adds are taken as explained in this run" % nn)
+    if st.get("rules", 1) < RULES or st.get("rules_run") != st.get("runs") or hsig != st.get("history_sig"):
+        # a rule is new, a build without it ran in between, or history_shown.bin was put in, taken out or replaced since the last
+        # build (its name, size and SHA-256 are kept in state.json)
+        no = int((f_o & ~btc0 & ~f_b & add_m).sum()); nh = int((f_h & ~btc0 & ~f_o & ~f_b & add_m).sum())
+        if no + nh > RULES_MAX_NEW: raise Stop("the new rules add %d addresses at once (other address forms %d, history pass %d), more than %d" % (no + nh, no, nh, RULES_MAX_NEW))
+        explained |= f_o | f_h; log("the rules are new in this build or history_shown.bin changed: the other address forms add %d addresses, the history pass %d more;"
+                                    " they are taken as explained in this run" % (no, nh))
     sig = [[c["file"], os.path.getsize(os.path.join(BASE, c["file"]))] for c in chains]
     if sig != st.get("chains_sig"):       # the sets of other chains were replaced by hand since the last build: what they add needs no block to explain it, this once
         explained |= f_b & ~btc; log("the sets of other chains changed since the last build; what they add is taken as explained in this run")
@@ -293,7 +310,7 @@ def make_list(d, bl, st):
                                "new_and_did_not_hold_coins_before": [int((add_m & ~held).sum()), B(add_m & ~held)],
                                "held_before_and_not_explained_by_blocks": [int(unexpl.sum()), B(unexpl)],
                                "not_explained_and_named_by_dataset": int((unexpl & f_e).sum())}
-    rep["canary_listed"] = bool(isin(np.array([key8(CANARY)], U8), L)[0]); rep["chains_sig"] = sig
+    rep["canary_listed"] = bool(isin(np.array([key8(CANARY)], U8), L)[0]); rep["chains_sig"] = sig; rep["history_sig"] = hsig
     rep["chains"] = [c["line"] for c in chains] if all(c.get("line") for c in chains) else None
     np.ascontiguousarray(K[unexpl]).tofile(os.path.join(OUT, "unexplained_%d.bin" % d["base_height"]))
     L.tofile(os.path.join(WORK, "keys_list.bin"))
@@ -338,7 +355,7 @@ def commit(rep, ns, d, bl, st):
     cur = os.path.join(OUT, "current"); old = os.path.join(OUT, "old"); shutil.rmtree(old, ignore_errors=True)
     if os.path.exists(cur): os.rename(cur, old)
     os.rename(os.path.join(OUT, "new"), cur); shutil.rmtree(old, ignore_errors=True)
-    st.update({"last_height": d["base_height"], "last_hash": d["base_hash"], "runs": st.get("runs", 0) + 1, "rules": RULES, "rules_run": st.get("runs", 0) + 1, "chains_sig": rep.get("chains_sig"),
+    st.update({"last_height": d["base_height"], "last_hash": d["base_hash"], "runs": st.get("runs", 0) + 1, "rules": RULES, "rules_run": st.get("runs", 0) + 1, "chains_sig": rep.get("chains_sig"), "history_sig": rep.get("history_sig"),
                "release": {"block": rep["block"], "block_time": rep["block_time"], "count": rep["meta"]["count"], "addresses": rep["addresses"], "sha256": rep["meta"]["sha256"],
                            "built": now(), "pushed": None}})
     jsave(os.path.join(STATE, "state.json"), st)
