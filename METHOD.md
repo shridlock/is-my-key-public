@@ -30,7 +30,7 @@ Each build is checked against the last build before anything leaves the node:
 - Every address that is new in the list and held coins at the last build too is explained by a block this build read. There are two exceptions. In the first build after I replace the sets of other chains, what the new sets add counts as explained. The list at block 979,107 is such a build. In the first build with a new rule of the Bitcoin chain, the other address forms (5 above) or the pass over the history (6 above), in the first build after one made without it, and in the first build after the set of the pass is put in, taken out or changed in any way, what the rule adds counts as explained. If that is more than 20,000 addresses, the build stops.
 - The count of the list, and of all addresses with coins, moves by no more than 3%. I can lift this limit by hand for one build.
 
-The node puts the list into a private store. A checking script moves it from there into the public repository. It builds every piece again from `all.bin` and compares it byte by byte. As of 7 December 2026 I start that move by hand.
+The node puts the list into a private store. A checking script moves it from there into the public repository. It builds every piece again from `all.bin` and compares it byte by byte. Until 21 December 2026 I started that move by hand. Now a job in the repository of the list does it.
 
 The other chains are not read again by the weekly build. Their sets stay at the dates in the table below until I read them again.
 

@@ -51,7 +51,7 @@ The list lives in its own repository, [is-my-key-public-data](https://github.com
 - `d/000.bin` to `d/fff.bin` are the same list cut by its first 12 bits. Every piece has the same size, also after the host compresses it. A piece is a body and then 32 bytes of SHA-256 of the body. The body is 4 bytes of count, 4 bytes of the block of the list, the fingerprints and zeros. In the file the body is mixed (XOR) with a fixed public stream of bytes, SHA-256 of `mask NAME I` for I = 0, 1, 2 and so on. That hides nothing. It only keeps the host from compressing the file, so that the size of a reply does not tell which piece it was.
 - `meta.json` gives the block, its time, the count, the SHA-256 of `all.bin`, the piece size and, in `chains`, the other chains read for the list and how far each was read.
 
-From 13 December 2026 a job on my own Bitcoin node builds a new list every Sunday. The lists before that came from the same job, started by hand. For now I move each list into the repository of the list by hand. The list holds no balances and no names. Everything in it comes from public chains. How it is made, and how it was checked, is in [METHOD.md](METHOD.md).
+From 13 December 2026 a job on my own Bitcoin node builds a new list every Sunday. The lists before that came from the same job, started by hand. A job in the repository of the list checks it and publishes it. The list holds no balances and no names. Everything in it comes from public chains. How it is made, and how it was checked, is in [METHOD.md](METHOD.md).
 
 ## Check offline with Python
 
@@ -113,7 +113,7 @@ The input sets of the list and the state after the build for block 979,107, 20.3
 
 ## Licence
 
-MIT. No warranty. The page states facts from the public chain. It is not advice.
+MIT, the text is in [LICENSE](LICENSE). No warranty. The page and the list of fingerprints state facts taken from public chains. They are not advice.
 
 ## Published versions
 
