@@ -128,3 +128,4 @@ Until 7 December 2026 every list had a row here. From then on a row is added her
 | 2026-12-07, other chains named by the list | 979,107 | 9,064,840 | `fa21190942ed0f88997dd49ddaa1f8db4b6c261ad92ddf774655e7e693b6b8c2` | `87cdbbd3481f36928f4bd438494e7c1e45491cfab1f4c4bc515b7d49929da4d5` |
 | 2026-12-13, new words under Script is on chain | 979,912 | 9,065,798 | `727d5ccc8f2541cc4d25102e0c2662ae8d2355046452fb4981d08f65a8e4ae0b` | `5387643af9fa8411dea7b62a98701d6c38dfe901a1a2ac8768bd3d9865dafd3d` |
 | 2026-12-13, new words under Not in the list | 979,912 | 9,065,798 | `727d5ccc8f2541cc4d25102e0c2662ae8d2355046452fb4981d08f65a8e4ae0b` | `978f083146868ea9408a8897fc7fed5dfce640f4944dc8e0941783ecbce97e42` |
+| 2026-12-23, plainer words under Not in the list | 980,869 | 9,064,094 | `4073c31143e31bb413643f554f94c130bd0edbeb33bca6baefb7b89934175f02` | `458d72bc3f3ae420e2fde0da4dd6df6007704d8ab83fac47b97a47647345f361` |

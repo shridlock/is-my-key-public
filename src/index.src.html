@@ -110,7 +110,7 @@ a { color: inherit; }
 
 <h2>The list</h2>
 <p id="meta" class="small">Loading the description of the list…</p>
-<p class="small">The list is made of fingerprints: the first 6 bytes of SHA-256 of the address text. It holds no balances and no names. A fingerprint can match by chance: about 3 times in 100 million an address outside the list would read as listed. Everything in it can be recomputed from the public chain. How the list is made is written in the repository.</p>
+<p class="small">The list is made of fingerprints: the first 6 bytes of SHA-256 of the address text. It holds no balances and no names. A fingerprint can match by chance: about 3 times in 100 million an address outside the list would read as listed. Everything in it can be checked against public chains. How the list is made is written in the repository.</p>
 
 <hr>
 <p class="small">Source, method and data: <a href="__REPO__" rel="noreferrer">__REPO__</a>. MIT licence, no warranty. This page states facts from the public chain. It is not advice.</p>
@@ -419,7 +419,7 @@ async function check() {
     show('none', 'Not in the list', [
       'As of ' + blockLabel() + ' nobody had spent from this address, or it held no coins at that block. This page cannot tell these two apart.',
       script ? 'Keys inside the script of this address are not checked, apart from one case: a 3… address that wraps a single key shown elsewhere on the Bitcoin chain. Even that case is not always found.' : 'For an address that held coins it also means its key was not found elsewhere on the Bitcoin chain or on the other chains read for this list.',
-      'The page cannot see keys that got out off chain or on a chain it did not read.',
+      'The page cannot see keys that got out on a chain it did not read or off chain. For example, some wallet apps send your extended public key (xpub) to their server to show your balance. An xpub alone cannot spend coins, but it gives that server the public keys of all addresses in the account.',
       script ? null : chainsLine()
     ], address.text);
   }
